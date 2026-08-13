@@ -1,0 +1,448 @@
+package com.eccenca.reasoner;
+
+import org.semanticweb.owl.explanation.api.Explanation;
+import org.semanticweb.owl.explanation.api.ExplanationGenerator;
+import org.semanticweb.owl.explanation.api.ExplanationGeneratorFactory;
+import org.semanticweb.owl.explanation.impl.blackbox.Configuration;
+import org.semanticweb.owl.explanation.impl.blackbox.ContractionStrategy;
+import org.semanticweb.owl.explanation.impl.blackbox.DivideAndConquerContractionStrategy;
+import org.semanticweb.owl.explanation.impl.blackbox.EntailmentCheckerFactory;
+import org.semanticweb.owl.explanation.impl.blackbox.ExpansionStrategy;
+import org.semanticweb.owl.explanation.impl.blackbox.InitialEntailmentCheckStrategy;
+import org.semanticweb.owl.explanation.impl.blackbox.StructuralTypePriorityExpansionStrategy;
+import org.semanticweb.owl.explanation.impl.blackbox.checker.BlackBoxExplanationGeneratorFactory;
+import org.semanticweb.owl.explanation.impl.blackbox.checker.InconsistentOntologyExplanationGeneratorFactory;
+import org.semanticweb.owl.explanation.impl.blackbox.checker.SatisfiabilityEntailmentCheckerFactory;
+import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.manchestersyntax.renderer.ManchesterOWLSyntaxOWLObjectRendererImpl;
+import org.semanticweb.owlapi.util.mansyntax.ManchesterOWLSyntaxParser;
+import org.semanticweb.owlapi.expression.OWLEntityChecker;
+import org.semanticweb.owlapi.expression.ShortFormEntityChecker;
+import org.semanticweb.owlapi.model.*;
+import org.semanticweb.owlapi.model.parameters.AxiomAnnotations;
+import org.semanticweb.owlapi.model.parameters.Imports;
+import org.semanticweb.owlapi.reasoner.Node;
+import org.semanticweb.owlapi.reasoner.OWLReasoner;
+import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
+import org.semanticweb.owlapi.util.AnnotationValueShortFormProvider;
+import org.semanticweb.owlapi.util.BidirectionalShortFormProviderAdapter;
+import org.semanticweb.owlapi.util.ShortFormProvider;
+import org.semanticweb.owlapi.util.SimpleShortFormProvider;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.*;
+
+/**
+ * Compute explanations (justifications) for entailments, using the OWL Explanation library -
+ * the same library ROBOT's "explain" command is built on. This is a stripped-down version that
+ * covers the three modes we care about:
+ *
+ * <ul>
+ *   <li><b>entailment</b> - why does the ontology entail a given axiom (Manchester syntax)?</li>
+ *   <li><b>inconsistency</b> - why is the ontology inconsistent? (explains owl:Thing ⊑ owl:Nothing)</li>
+ *   <li><b>unsatisfiability</b> - why is each named class unsatisfiable? (explains C ⊑ owl:Nothing)</li>
+ * </ul>
+ *
+ * The result is rendered to Markdown, matching the spirit of ROBOT's "--explanation out.md".
+ */
+public final class ExplainOperation {
+
+  private static final Logger logger = LoggerFactory.getLogger(ExplainOperation.class);
+
+  /** Supported values for the "-M / --mode" option. */
+  public enum Mode {
+    ENTAILMENT,
+    INCONSISTENCY,
+    UNSATISFIABILITY;
+
+    static Mode parse(String value) {
+      if (value == null) {
+        return ENTAILMENT;
+      }
+      switch (value.trim().toLowerCase()) {
+        case "entailment":
+          return ENTAILMENT;
+        case "inconsistency":
+          return INCONSISTENCY;
+        case "unsatisfiability":
+          return UNSATISFIABILITY;
+        default:
+          throw new IllegalArgumentException("Unknown explanation mode: " + value
+              + " (expected one of: entailment, inconsistency, unsatisfiability)");
+      }
+    }
+  }
+
+  private ExplainOperation() {}
+
+  /**
+   * The outcome of an explain run: the rendered Markdown, plus the union of every axiom that
+   * appeared in any explanation's justification (i.e. exactly what the Markdown's "Axiom
+   * Impact" section lists). Callers that want a graph representation of "what was explained" -
+   * as opposed to a dump of the whole input ontology - should use {@link #axioms}, not go back
+   * to the loaded {@code OWLOntology}.
+   */
+  public static final class Result {
+    public final String markdown;
+    public final Set<OWLAxiom> axioms;
+
+    private Result(String markdown, Set<OWLAxiom> axioms) {
+      this.markdown = markdown;
+      this.axioms = axioms;
+    }
+  }
+
+  /**
+   * Run the requested explanation mode against the ontology and render the result as Markdown.
+   * Thin wrapper over {@link #explain} for callers that only need the Markdown.
+   *
+   * @param ontology the ontology to explain over
+   * @param reasonerFactory the reasoner factory driving the (black-box) explanation generator
+   * @param mode which kind of explanation to compute
+   * @param axiomExpression Manchester-syntax axiom to explain; required for ENTAILMENT, ignored otherwise
+   * @param maxExplanations maximum number of explanations to compute per entailment (>= 1)
+   * @return a Markdown document describing the explanations found
+   */
+  public static String explainAsMarkdown(OWLOntology ontology, OWLReasonerFactory reasonerFactory,
+      Mode mode, String axiomExpression, int maxExplanations) {
+    return explain(ontology, reasonerFactory, mode, axiomExpression, maxExplanations).markdown;
+  }
+
+  /**
+   * Run the requested explanation mode against the ontology, returning both the rendered
+   * Markdown and the union of justification axioms across every explanation found.
+   *
+   * @param ontology the ontology to explain over
+   * @param reasonerFactory the reasoner factory driving the (black-box) explanation generator
+   * @param mode which kind of explanation to compute
+   * @param axiomExpression Manchester-syntax axiom to explain; required for ENTAILMENT, ignored otherwise
+   * @param maxExplanations maximum number of explanations to compute per entailment (>= 1)
+   * @return the Markdown document and the axioms it was built from
+   */
+  public static Result explain(OWLOntology ontology, OWLReasonerFactory reasonerFactory,
+      Mode mode, String axiomExpression, int maxExplanations) {
+
+    OWLDataFactory df = ontology.getOWLOntologyManager().getOWLDataFactory();
+    ShortFormProvider sfp = createShortFormProvider(ontology);
+
+    // Two renderers: one produces plain Manchester text (used for sorting), the other renders
+    // every entity as a Markdown link "[label](IRI)" via the token-substitution provider below.
+    ManchesterOWLSyntaxOWLObjectRendererImpl plain = new ManchesterOWLSyntaxOWLObjectRendererImpl();
+    plain.setShortFormProvider(sfp);
+    LinkingShortFormProvider linkProvider = new LinkingShortFormProvider(sfp);
+    ManchesterOWLSyntaxOWLObjectRendererImpl linked = new ManchesterOWLSyntaxOWLObjectRendererImpl();
+    linked.setShortFormProvider(linkProvider);
+
+    // Inconsistency needs a dedicated generator: the ordinary satisfiability-based checker
+    // refuses to answer any query once the ontology is already inconsistent (HermiT throws
+    // InconsistentOntologyException), so we use the library's inconsistency-specific factory.
+    ExplanationGenerator<OWLAxiom> generator =
+        mode == Mode.INCONSISTENCY
+            ? createInconsistencyGenerator(ontology, reasonerFactory, df)
+            : createGeneratorFactory(reasonerFactory).createExplanationGenerator(ontology);
+
+    List<Explanation<OWLAxiom>> explanations = new ArrayList<>();
+    switch (mode) {
+      case ENTAILMENT: {
+        if (axiomExpression == null || axiomExpression.trim().isEmpty()) {
+          throw new IllegalArgumentException(
+              "--axiom is required for -M entailment (the axiom to explain, in Manchester syntax)");
+        }
+        OWLAxiom entailment = parseAxiom(axiomExpression, ontology, sfp);
+        explanations.addAll(generator.getExplanations(entailment, maxExplanations));
+        break;
+      }
+      case INCONSISTENCY: {
+        OWLAxiom entailment = df.getOWLSubClassOfAxiom(df.getOWLThing(), df.getOWLNothing());
+        explanations.addAll(generator.getExplanations(entailment, maxExplanations));
+        break;
+      }
+      case UNSATISFIABILITY: {
+        for (OWLClass c : findUnsatisfiableClasses(ontology, reasonerFactory)) {
+          OWLAxiom entailment = df.getOWLSubClassOfAxiom(c, df.getOWLNothing());
+          explanations.addAll(generator.getExplanations(entailment, maxExplanations));
+        }
+        break;
+      }
+      default:
+        throw new IllegalStateException("Unhandled mode: " + mode);
+    }
+
+    logger.info("Found {} explanation(s).", explanations.size());
+    if (explanations.isEmpty()) {
+      // ROBOT contract: this exact first line is the sentinel callers test for "nothing to report".
+      return new Result("No explanations found.\n", Collections.emptySet());
+    }
+
+    // Deterministic ordering (getExplanations returns an unordered Set).
+    explanations.sort(Comparator
+        .comparing((Explanation<OWLAxiom> e) -> plain.render(e.getEntailment()))
+        .thenComparing(Explanation::getSize)
+        .thenComparing(e -> plainJoined(e, plain)));
+
+    StringBuilder md = new StringBuilder();
+
+    // 1) One block per explanation: "## <entailment> ##" then the indented justification axioms.
+    for (Explanation<OWLAxiom> explanation : explanations) {
+      md.append("## ").append(link(explanation.getEntailment(), linked, linkProvider)).append(" ##\n\n");
+      for (OWLAxiom axiom : sortedAxioms(explanation, plain)) {
+        md.append("  - ").append(link(axiom, linked, linkProvider)).append("\n");
+      }
+      md.append("\n");
+    }
+
+    // 2) Axiom impact: how many explanations each axiom participates in.
+    appendAxiomImpact(md, explanations, ontology, plain, linked, linkProvider);
+
+    // 3) Ontologies that contributed the justification axioms.
+    appendOntologiesUsed(md, explanations, ontology);
+
+    Set<OWLAxiom> axioms = new LinkedHashSet<>();
+    for (Explanation<OWLAxiom> explanation : explanations) {
+      axioms.addAll(explanation.getAxioms());
+    }
+
+    return new Result(md.toString(), axioms);
+  }
+
+  private static String link(OWLObject obj, ManchesterOWLSyntaxOWLObjectRendererImpl linked,
+      LinkingShortFormProvider linkProvider) {
+    return linkProvider.substitute(linked.render(obj)).trim();
+  }
+
+  private static List<OWLAxiom> sortedAxioms(Explanation<OWLAxiom> explanation,
+      ManchesterOWLSyntaxOWLObjectRendererImpl plain) {
+    List<OWLAxiom> axioms = new ArrayList<>(explanation.getAxioms());
+    axioms.sort(Comparator.comparing(plain::render));
+    return axioms;
+  }
+
+  private static String plainJoined(Explanation<OWLAxiom> explanation,
+      ManchesterOWLSyntaxOWLObjectRendererImpl plain) {
+    StringBuilder sb = new StringBuilder();
+    for (OWLAxiom a : sortedAxioms(explanation, plain)) {
+      sb.append(plain.render(a)).append('\n');
+    }
+    return sb.toString();
+  }
+
+  /** "# Axiom Impact" section: axioms grouped by how many explanations they appear in (desc). */
+  private static void appendAxiomImpact(StringBuilder md, List<Explanation<OWLAxiom>> explanations,
+      OWLOntology ontology, ManchesterOWLSyntaxOWLObjectRendererImpl plain,
+      ManchesterOWLSyntaxOWLObjectRendererImpl linked, LinkingShortFormProvider linkProvider) {
+
+    Map<OWLAxiom, Integer> counts = new HashMap<>();
+    for (Explanation<OWLAxiom> e : explanations) {
+      for (OWLAxiom a : e.getAxioms()) {
+        counts.merge(a, 1, Integer::sum);
+      }
+    }
+    Map<Integer, List<OWLAxiom>> byCount = new TreeMap<>(Comparator.reverseOrder());
+    for (Map.Entry<OWLAxiom, Integer> en : counts.entrySet()) {
+      byCount.computeIfAbsent(en.getValue(), k -> new ArrayList<>()).add(en.getKey());
+    }
+
+    md.append("# Axiom Impact \n");
+    for (Map.Entry<Integer, List<OWLAxiom>> group : byCount.entrySet()) {
+      md.append("## Axioms used ").append(group.getKey()).append(" times\n");
+      group.getValue().sort(Comparator.comparing(plain::render));
+      for (OWLAxiom axiom : group.getValue()) {
+        md.append("- ").append(link(axiom, linked, linkProvider));
+        for (String source : sourceOntologies(axiom, ontology)) {
+          md.append(" [<").append(source).append(">]");
+        }
+        md.append("\n");
+      }
+    }
+    md.append("\n\n");
+  }
+
+  /** "# Ontologies used" section: the distinct ontologies that assert the justification axioms. */
+  private static void appendOntologiesUsed(StringBuilder md,
+      List<Explanation<OWLAxiom>> explanations, OWLOntology ontology) {
+    Set<OWLAxiom> axioms = new HashSet<>();
+    for (Explanation<OWLAxiom> e : explanations) {
+      axioms.addAll(e.getAxioms());
+    }
+    Map<String, String> used = new TreeMap<>();
+    for (OWLAxiom axiom : axioms) {
+      for (OWLOntology o : ontology.getImportsClosure()) {
+        if (containsAxiom(o, axiom)) {
+          String iri = ontologyIri(o);
+          if (iri != null) {
+            used.putIfAbsent(iri, parenthetical(o, iri));
+          }
+        }
+      }
+    }
+    md.append("# Ontologies used: \n");
+    for (Map.Entry<String, String> en : used.entrySet()) {
+      md.append("- <").append(en.getKey()).append("> (").append(en.getValue()).append(")\n");
+    }
+  }
+
+  /** IRIs of the ontologies in the imports closure that assert the given axiom. */
+  private static List<String> sourceOntologies(OWLAxiom axiom, OWLOntology root) {
+    List<String> sources = new ArrayList<>();
+    for (OWLOntology o : root.getImportsClosure()) {
+      if (containsAxiom(o, axiom)) {
+        String iri = ontologyIri(o);
+        if (iri != null) {
+          sources.add(iri);
+        }
+      }
+    }
+    Collections.sort(sources);
+    return sources;
+  }
+
+  private static boolean containsAxiom(OWLOntology o, OWLAxiom axiom) {
+    return o.containsAxiom(axiom, Imports.EXCLUDED, AxiomAnnotations.IGNORE_AXIOM_ANNOTATIONS);
+  }
+
+  private static String ontologyIri(OWLOntology o) {
+    java.util.Optional<IRI> iri = o.getOntologyID().getOntologyIRI();
+    return iri.isPresent() ? iri.get().toString() : null;
+  }
+
+  private static String parenthetical(OWLOntology o, String ontologyIri) {
+    java.util.Optional<IRI> version = o.getOntologyID().getVersionIRI();
+    return version.isPresent() ? version.get().toString() : ontologyIri;
+  }
+
+  /**
+   * Short-form provider that renders each entity as a unique, quote-safe placeholder token and
+   * remembers the "[label](IRI)" Markdown link it stands for. After the Manchester renderer emits
+   * a string full of these tokens, {@link #substitute(String)} swaps them for the links - this
+   * avoids the Manchester renderer single-quoting a short form that itself contains "[](/:)".
+   */
+  private static final class LinkingShortFormProvider implements ShortFormProvider {
+    private final ShortFormProvider labels;
+    private final Map<OWLEntity, String> tokenByEntity = new HashMap<>();
+    private final Map<String, String> linkByToken = new LinkedHashMap<>();
+    private int counter = 0;
+
+    LinkingShortFormProvider(ShortFormProvider labels) {
+      this.labels = labels;
+    }
+
+    @Override
+    public String getShortForm(OWLEntity entity) {
+      String token = tokenByEntity.get(entity);
+      if (token == null) {
+        token = "ENT" + (counter++) + "END";
+        tokenByEntity.put(entity, token);
+        linkByToken.put(token, "[" + labels.getShortForm(entity) + "](" + entity.getIRI() + ")");
+      }
+      return token;
+    }
+
+    String substitute(String rendered) {
+      String out = rendered;
+      for (Map.Entry<String, String> e : linkByToken.entrySet()) {
+        out = out.replace(e.getKey(), e.getValue());
+      }
+      return out;
+    }
+
+    @Override
+    public void dispose() {
+      // nothing to release
+    }
+  }
+
+  /** Named classes the reasoner reports as unsatisfiable (owl:Nothing itself excluded). */
+  private static List<OWLClass> findUnsatisfiableClasses(OWLOntology ontology,
+      OWLReasonerFactory reasonerFactory) {
+    OWLReasoner reasoner = reasonerFactory.createReasoner(ontology);
+    try {
+      if (!reasoner.isConsistent()) {
+        logger.warn("Ontology is inconsistent - every class is unsatisfiable. "
+            + "Consider '-M inconsistency' to explain the inconsistency itself.");
+      }
+      Node<OWLClass> bottom = reasoner.getUnsatisfiableClasses();
+      List<OWLClass> result = new ArrayList<>();
+      for (OWLClass c : bottom.getEntities()) {
+        if (!c.isOWLNothing()) {
+          result.add(c);
+        }
+      }
+      result.sort(Comparator.comparing(c -> c.getIRI().toString()));
+      return result;
+    } finally {
+      reasoner.dispose();
+    }
+  }
+
+  /**
+   * Build a black-box explanation generator factory by hand.
+   *
+   * We deliberately do NOT use {@code ExplanationManager.createExplanationGeneratorFactory(...)}:
+   * in owlexplanation 5.0.0 its default {@link Configuration} constructs the
+   * {@link StructuralTypePriorityExpansionStrategy} with a {@code null}
+   * {@link InitialEntailmentCheckStrategy}, which then NPEs during expansion. Assembling the
+   * configuration ourselves lets us pass {@link InitialEntailmentCheckStrategy#PERFORM}
+   * explicitly, which is the intended default.
+   */
+  private static ExplanationGeneratorFactory<OWLAxiom> createGeneratorFactory(
+      OWLReasonerFactory reasonerFactory) {
+    java.util.function.Supplier<OWLOntologyManager> managerSupplier =
+        OWLManager::createOWLOntologyManager;
+    EntailmentCheckerFactory<OWLAxiom> checkerFactory =
+        new SatisfiabilityEntailmentCheckerFactory(reasonerFactory, managerSupplier);
+    ExpansionStrategy<OWLAxiom> expansionStrategy =
+        new StructuralTypePriorityExpansionStrategy<>(
+            InitialEntailmentCheckStrategy.PERFORM, managerSupplier);
+    ContractionStrategy<OWLAxiom> contractionStrategy = new DivideAndConquerContractionStrategy<>();
+    Configuration<OWLAxiom> configuration =
+        new Configuration<>(checkerFactory, expansionStrategy, contractionStrategy, managerSupplier);
+    return new BlackBoxExplanationGeneratorFactory<>(configuration);
+  }
+
+  /**
+   * Generator for the INCONSISTENCY mode. Uses the library's inconsistency-specific factory,
+   * which (unlike the satisfiability checker) can compute justifications on an ontology that is
+   * already inconsistent. The trailing {@code 0L} is the per-query timeout in milliseconds
+   * (0 = no timeout).
+   */
+  private static ExplanationGenerator<OWLAxiom> createInconsistencyGenerator(
+      OWLOntology ontology, OWLReasonerFactory reasonerFactory, OWLDataFactory df) {
+    java.util.function.Supplier<OWLOntologyManager> managerSupplier =
+        OWLManager::createOWLOntologyManager;
+    InconsistentOntologyExplanationGeneratorFactory factory =
+        new InconsistentOntologyExplanationGeneratorFactory(
+            reasonerFactory, df, managerSupplier, 0L);
+    return factory.createExplanationGenerator(ontology);
+  }
+
+  private static OWLAxiom parseAxiom(String expression, OWLOntology ontology, ShortFormProvider sfp) {
+    ManchesterOWLSyntaxParser parser = OWLManager.createManchesterParser();
+    parser.setDefaultOntology(ontology);
+    OWLEntityChecker checker = new ShortFormEntityChecker(
+        new BidirectionalShortFormProviderAdapter(
+            ontology.getOWLOntologyManager(), Collections.singleton(ontology), sfp));
+    parser.setOWLEntityChecker(checker);
+    parser.setStringToParse(expression);
+    try {
+      return parser.parseAxiom();
+    } catch (RuntimeException e) {
+      throw new IllegalArgumentException(
+          "Could not parse --axiom as a Manchester-syntax axiom: \"" + expression + "\"", e);
+    }
+  }
+
+  /**
+   * A short-form provider that prefers rdfs:label (falling back to the IRI fragment), so the
+   * rendered Markdown is human-readable rather than a wall of full IRIs.
+   */
+  private static ShortFormProvider createShortFormProvider(OWLOntology ontology) {
+    OWLOntologyManager manager = ontology.getOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    List<OWLAnnotationProperty> labelProps =
+        Collections.singletonList(df.getRDFSLabel());
+    Map<OWLAnnotationProperty, List<String>> langMap = Collections.emptyMap();
+    return new AnnotationValueShortFormProvider(
+        labelProps, langMap, manager, new SimpleShortFormProvider());
+  }
+}

@@ -1,0 +1,160 @@
+# Eccenca Reasoner Tool
+
+A lightweight JAR for OWL reasoning (with EMR support) and explanation, using OWLAPI 5.
+No CLI framework - just `java -jar` with hand-parsed arguments and sub-commands.
+
+## Usage
+
+The first token selects the operation (`reason`, `explain`, or `validate-profile`):
+
+```
+java -jar eccenca-reasoner.jar reason  --input <file> --reasoner <name> [options] --output <file>
+java -jar eccenca-reasoner.jar explain --input <file> --reasoner <name> -M <mode> [options] --explanation <file.md>
+java -jar eccenca-reasoner.jar validate-profile --input <file> [--catalog <file>] [--profile <name>]
+```
+
+> **Backwards compatibility:** the old style with a leading `--reason` marker flag
+> (`java -jar eccenca-reasoner.jar --reason --input ...`) still works. If the first token is a
+> flag rather than a sub-command, the whole invocation is treated as a `reason` call.
+
+## `reason`
+
+The output ontology always contains only the (filtered) inferred axioms - your input ontology's own
+asserted axioms are never modified or merged into it. There's no separate `reduce` command;
+reduction is a trailing option on the same invocation (see `--reduce` below).
+
+```
+java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options] --output <file>
+```
+
+### Options
+
+- `--input <file>` or `-i <file>`: Input ontology file. **Required.**
+- `--reasoner <name>` or `-r <name>`: Reasoner to use - see [Available Reasoners](#available-reasoners) below. Default: `elk`.
+- `--axiom-generators <list>` or `-A <list>`: Space-separated list of axiom generators (e.g. `"subclass equivalentclass"`). Default: `subclass`.
+- `--include-indirect true/false`: Include indirect axioms. Default: `false`.
+- `--exclude-duplicate-axioms true/false`: Drop inferred axioms already asserted in the input ontology. Default: `true`.
+- `--exclude-owl-thing true/false`: Drop inferred axioms referencing `owl:Thing`. Default: `true`.
+- `--exclude-tautologies <mode>`: `false` | `true` | `structural` | `all` (`all` is a synonym for `true`). Default: `false`.
+- `--exclude-external-entities true/false`: Drop inferred axioms that reference entities not in the input ontology's own signature (e.g. pulled in only via imports). Default: `false`.
+- `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports.
+- `--output <file>` or `-o <file>`: Output ontology file. **Required.**
+- `--reduce`: Run a transitive reduction pass after reasoning, removing asserted `SubClassOf`
+  axioms between named classes that are redundant (i.e. already implied indirectly through
+  another asserted superclass). Can be passed bare (`--reduce`, meaning true) or with
+  an explicit value (`--reduce true` / `--reduce false`).
+- `--reduce-reasoner <name>`: Use a different reasoner for the `--reduce` step than the one
+  used for reasoning. If omitted, `--reduce` reuses whatever `--reasoner` you specified.
+
+## `explain`
+
+Computes justifications (minimal sets of axioms responsible for an entailment) and writes them
+to a Markdown file, using the OWL Explanation library.
+
+```
+java -jar eccenca-reasoner.jar explain --input <file> --reasoner <name> -M <mode> [--axiom <expr>] [--max <n>] --explanation <file.md>
+```
+
+### Options
+
+- `--input <file>` or `-i <file>`: Input ontology file. **Required.**
+- `--reasoner <name>` or `-r <name>`: Reasoner to use. Default: `hermit`. Explanation needs a
+  reasoner that can decide arbitrary entailments; ELK is incomplete for this, so `hermit` (or
+  `jfact`) is recommended.
+- `-M <mode>` or `--mode <mode>`: What to explain. One of:
+  - `entailment` (default) - why the ontology entails the axiom given via `--axiom`.
+  - `inconsistency` - why the ontology is inconsistent (explains `owl:Thing SubClassOf owl:Nothing`).
+  - `unsatisfiability` - why each named class is unsatisfiable (explains `C SubClassOf owl:Nothing`
+    for every unsatisfiable class).
+- `--axiom <expr>` or `-a <expr>`: The axiom to explain, in **Manchester syntax** (e.g.
+  `"Cat SubClassOf: Animal"`). **Required for `-M entailment`**, ignored otherwise. Entity names
+  are resolved against the ontology (by `rdfs:label` or IRI fragment); full IRIs in `<...>` also work.
+- `--max <n>` or `-m <n>`: Maximum number of explanations to compute per entailment. Default: `1`.
+- `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports.
+- `--explanation <file.md>` or `-e <file.md>`: Output Markdown file. **Required.**
+- `--output <file>` or `-o <file>`: Optional. Also save the union of justification axioms
+  behind every explanation found - i.e. exactly what's summarized in the Markdown's "Axiom
+  Impact" section - as a standalone ontology to this file. This is not the input ontology and
+  not its imports closure; it's only the axioms the explanation(s) actually used.
+- `--format <fmt>`: `nt` (default, N-Triples) | `ttl` (Turtle). Only relevant with `--output`.
+
+### Explain examples
+
+```
+# Why is each class unsatisfiable?
+java -jar eccenca-reasoner.jar explain --input onto.owl --reasoner hermit \
+  -M unsatisfiability --explanation unsat.md
+
+# Why is the ontology inconsistent?
+java -jar eccenca-reasoner.jar explain --input onto.owl --reasoner hermit \
+  -M inconsistency --explanation incon.md
+
+# Why does the ontology entail a specific axiom (up to 3 justifications)?
+java -jar eccenca-reasoner.jar explain --input onto.owl --reasoner hermit \
+  -M entailment --axiom "Cat SubClassOf: Animal" --max 3 --explanation ent.md
+
+# Also save the justification axioms themselves as a small standalone ontology
+java -jar eccenca-reasoner.jar explain --input onto.owl --reasoner hermit \
+  -M inconsistency --explanation incon.md --output incon.nt --format nt
+```
+
+## `validate-profile`
+
+Validates an ontology against the OWL 2 profiles using OWLAPI's built-in profile checkers. No
+physical merge is needed: the profile checkers validate the ontology's entire imports closure
+directly, and the ontology is loaded with its imports already resolved (via the optional
+catalog), so the in-memory ontology already *is* the closure.
+
+Profiles are checked in the order Full, DL, EL, QL, RL. Every profile other than Full is a
+sub-language of Full, so if an ontology is not even in OWL 2 Full it cannot be in any of the
+others, and the remaining checks are skipped.
+
+```
+java -jar eccenca-reasoner.jar validate-profile --input <file> [--catalog <file>] [--profile <name>]
+```
+
+### Options
+
+- `--input <file>` or `-i <file>`: Input ontology file. **Required.**
+- `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports (optional).
+- `--profile <name>` or `-p <name>`: A single profile to check: `Full` | `DL` | `EL` | `QL` | `RL`
+  (case-insensitive). If omitted, every profile is checked.
+
+Output contract (for scripting): the names of the profiles the ontology conforms to are printed
+to **stdout**, one per line, in the order Full, DL, EL, QL, RL. Nothing else goes to stdout (all
+logging/diagnostics go to stderr), so a caller can read stdout directly as the list of valid
+profiles. Exit code is `0` whenever validation ran, regardless of the result; a genuine failure
+(bad input, unknown profile) exits non-zero with an exception.
+
+### `validate-profile` examples
+
+```
+# Which profiles does the ontology conform to?
+java -jar eccenca-reasoner.jar validate-profile --input onto.owl
+
+# Does it conform to OWL 2 EL specifically?
+java -jar eccenca-reasoner.jar validate-profile --input onto.owl --profile EL
+```
+
+## Available Reasoners
+
+- `hermit`: HermiT
+- `elk`: ELK
+- `elk_emr`: ELK wrapped in the geneontology `ExpressionMaterializingReasoner`. This is how you
+  get EMR (Entailment Minimization Reasoning). There is no separate `--emr` flag; requesting
+  `elk_emr` as the reasoner is what triggers it.
+- `jfact`: JFact
+- `structural`: OWLAPI's built-in structural reasoner (lightweight, no real inference)
+
+## Example Usage
+
+```
+java -jar eccenca-reasoner.jar reason --input ontology.owl --reasoner elk \
+  --axiom-generators "subclass disjointclasses" --output reasoned.owl
+
+java -jar eccenca-reasoner.jar reason --input ontology.owl --reasoner elk_emr \
+  --output reasoned-emr.owl
+
+java -jar eccenca-reasoner.jar reason --input ontology.owl --reasoner hermit \
+  --output reduced.owl --reduce
+```

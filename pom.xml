@@ -1,0 +1,263 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.eccenca</groupId>
+  <artifactId>eccenca-reasoner</artifactId>
+  <version>1.0.0</version>
+  <packaging>jar</packaging>
+
+  <name>eccenca-reasoner</name>
+  <description>Lightweight OWL reasoner, no CLI framework - run with java -jar</description>
+
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+    <!-- Dependency versions -->
+    <owlapi.version>5.5.1</owlapi.version>
+    <elk.version>0.6.0</elk.version>
+    <hermit.version>1.4.5.519</hermit.version>
+    <jfact.version>5.0.3</jfact.version>
+    <owlexplanation.version>5.0.0</owlexplanation.version>
+    <slf4j.version>2.0.18</slf4j.version>
+    <logback.version>1.5.38</logback.version>
+    <commons-io.version>2.22.0</commons-io.version>
+
+    <!-- Test dependency versions -->
+    <junit.version>6.1.2</junit.version>
+
+    <!-- Plugin versions -->
+    <maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
+    <maven-shade-plugin.version>3.6.2</maven-shade-plugin.version>
+    <maven-surefire-plugin.version>3.5.6</maven-surefire-plugin.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.slf4j</groupId>
+        <artifactId>slf4j-api</artifactId>
+        <version>${slf4j.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <dependencies>
+    <!-- OWLAPI 5 distribution (includes all necessary OWLAPI modules) -->
+    <dependency>
+      <groupId>net.sourceforge.owlapi</groupId>
+      <artifactId>owlapi-distribution</artifactId>
+      <version>${owlapi.version}</version>
+    </dependency>
+
+    <!-- ELK Reasoner (OWLAPI 5 compatible) -->
+    <dependency>
+      <groupId>io.github.liveontologies</groupId>
+      <artifactId>elk-owlapi</artifactId>
+      <version>0.6.0</version>
+      <exclusions>
+          <exclusion>
+              <groupId>net.sourceforge.owlapi</groupId>
+              <artifactId>owlapi-apibinding</artifactId>
+          </exclusion>
+          <exclusion>
+              <groupId>net.sourceforge.owlapi</groupId>
+              <artifactId>owlapi-api</artifactId>
+          </exclusion>
+          <exclusion>
+              <groupId>net.sourceforge.owlapi</groupId>
+              <artifactId>owlapi-impl</artifactId>
+          </exclusion>
+          <exclusion>
+              <groupId>net.sourceforge.owlapi</groupId>
+              <artifactId>owlapi-parsers</artifactId>
+          </exclusion>
+          <exclusion>
+              <groupId>net.sourceforge.owlapi</groupId>
+              <artifactId>owlapi-tools</artifactId>
+          </exclusion>
+          <exclusion>
+              <groupId>net.sourceforge.owlapi</groupId>
+              <artifactId>owlapi-oboformat</artifactId>
+          </exclusion>
+          <exclusion>
+              <groupId>net.sourceforge.owlapi</groupId>
+              <artifactId>owlapi-rio</artifactId>
+          </exclusion>
+      </exclusions>
+  </dependency>
+
+    <!-- HermiT Reasoner (OWLAPI 5 compatible) -->
+    <dependency>
+      <groupId>net.sourceforge.owlapi</groupId>
+      <artifactId>org.semanticweb.hermit</artifactId>
+      <version>${hermit.version}</version>
+    </dependency>
+
+    <!-- JFact Reasoner (OWLAPI 5 compatible) -->
+    <dependency>
+      <groupId>net.sourceforge.owlapi</groupId>
+      <artifactId>jfact</artifactId>
+      <version>${jfact.version}</version>
+    </dependency>
+
+
+    <!-- OWL Explanation library (Horridge), as used by ROBOT's "explain" command.
+         Provides black-box justification/explanation generation on top of any OWLAPI
+         reasoner. We rely on our own owlapi-distribution ${owlapi.version} for the OWLAPI
+         classes, so the owlapi-* modules it would otherwise pull in (at a version range)
+         are excluded to keep a single, pinned OWLAPI on the classpath. Its own transitive
+         "telemetry" dependency is kept - it is required at runtime. -->
+    <dependency>
+      <groupId>net.sourceforge.owlapi</groupId>
+      <artifactId>owlexplanation</artifactId>
+      <version>${owlexplanation.version}</version>
+      <exclusions>
+        <exclusion>
+          <groupId>net.sourceforge.owlapi</groupId>
+          <artifactId>owlapi-api</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>net.sourceforge.owlapi</groupId>
+          <artifactId>owlapi-apibinding</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>net.sourceforge.owlapi</groupId>
+          <artifactId>owlapi-tools</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+
+    <!-- SLF4J for logging -->
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+      <version>${slf4j.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>ch.qos.logback</groupId>
+      <artifactId>logback-classic</artifactId>
+      <version>${logback.version}</version>
+    </dependency>
+
+    <!-- Apache Commons IO -->
+    <dependency>
+      <groupId>commons-io</groupId>
+      <artifactId>commons-io</artifactId>
+      <version>${commons-io.version}</version>
+    </dependency>
+
+    <!-- Fix vulnerabilities in transitive dependencies -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-core</artifactId>
+      <version>2.22.1</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.dataformat</groupId>
+      <artifactId>jackson-dataformat-yaml</artifactId>
+      <version>2.22.1</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-annotations</artifactId>
+      <version>2.22</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <version>2.22.1</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.james</groupId>
+      <artifactId>apache-mime4j-core</artifactId>
+      <version>0.8.14</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.commons</groupId>
+      <artifactId>commons-lang3</artifactId>
+      <version>3.20.0</version>
+    </dependency>
+
+    <!-- Test dependencies -->
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-api</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-engine</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-params</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+
+  </dependencies>
+
+  <build>
+    <plugins>
+      <!-- Maven Compiler Plugin -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>${maven-compiler-plugin.version}</version>
+        <configuration>
+          <source>11</source>
+          <target>11</target>
+        </configuration>
+      </plugin>
+
+      <!-- Maven Surefire Plugin to run JUnit 5 tests -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>${maven-surefire-plugin.version}</version>
+      </plugin>
+
+      <!-- Maven Shade Plugin to create uber-jar -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <version>${maven-shade-plugin.version}</version>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals>
+              <goal>shade</goal>
+            </goals>
+            <configuration>
+              <createDependencyReducedPom>false</createDependencyReducedPom>
+              <finalName>eccenca-reasoner</finalName>
+              <transformers>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                  <mainClass>com.eccenca.reasoner.Main</mainClass>
+                </transformer>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+              </transformers>
+              <filters>
+                <filter>
+                  <artifact>*:*</artifact>
+                  <excludes>
+                    <exclude>META-INF/*.SF</exclude>
+                    <exclude>META-INF/*.DSA</exclude>
+                    <exclude>META-INF/*.MF</exclude>
+                  </excludes>
+                </filter>
+              </filters>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

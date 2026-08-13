@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Logging configuration for the CLI.
+
+  Rationale: this jar's real "output" is the file it writes (the reason output file /
+  the explain explanation file). stdout is therefore kept completely clean so that callers
+  (e.g. a Python wrapper capturing the process output) never see log noise mixed into it.
+  All diagnostics go to stderr instead.
+
+  We also default to INFO and force the very chatty third-party reasoners down to WARN.
+  Without this, logback's default config logs everything (including thousands of ELK DEBUG
+  lines) to the console.
+-->
+<configuration>
+  <appender name="STDERR" class="ch.qos.logback.core.ConsoleAppender">
+    <target>System.err</target>
+    <encoder>
+      <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{24} -- %msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <!-- Third-party reasoners / explanation library are extremely verbose at DEBUG. -->
+  <logger name="org.semanticweb.elk" level="WARN"/>
+  <logger name="org.semanticweb.owl.explanation" level="WARN"/>
+  <logger name="org.semanticweb.HermiT" level="WARN"/>
+  <logger name="uk.ac.manchester.cs.jfact" level="WARN"/>
+  
+  <root level="INFO">
+    <appender-ref ref="STDERR"/>
+  </root>
+</configuration>

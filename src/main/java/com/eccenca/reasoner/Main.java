@@ -1,0 +1,72 @@
+package com.eccenca.reasoner;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.Arrays;
+
+/**
+ * Single entry point with ROBOT-style sub-commands (stripped down to what we need):
+ *
+ *   java -jar eccenca-reasoner.jar reason  --input in.owl  --reasoner hermit ... --output out.owl
+ *   java -jar eccenca-reasoner.jar explain --input in.owl  --reasoner hermit -M unsatisfiability \
+ *                                          --explanation out.md
+ *
+ * The first token selects the operation and the remaining tokens are that command's arguments,
+ * exactly like ROBOT ("robot reason ..." / "robot explain ..."). See {@link ReasonCommand} and
+ * {@link ExplainCommand} for the per-command options.
+ *
+ * Backwards compatibility: the old invocation style used "--reason" as a leading marker flag
+ * rather than a sub-command ("java -jar eccenca-reasoner.jar --reason --input ..."). If the very
+ * first token starts with "-" (i.e. no sub-command was given), we assume that legacy style and
+ * dispatch to the reason command with the arguments unchanged.
+ *
+ * No CLI framework/dependency is used - dispatch and parsing are done by hand.
+ */
+public class Main {
+
+  private static final Logger logger = LoggerFactory.getLogger(Main.class);
+
+  public static void main(String[] args) throws Exception {
+    if (args.length == 0) {
+      printUsageAndExit();
+      return;
+    }
+
+    String first = args[0];
+
+    // Legacy style: no sub-command, arguments start straight away with a flag.
+    // Treat the whole thing as a "reason" invocation (this is what "--reason ..." used to do).
+    if (first.startsWith("-")) {
+      ReasonCommand.run(args);
+      return;
+    }
+
+    String[] rest = Arrays.copyOfRange(args, 1, args.length);
+    switch (first.toLowerCase()) {
+      case "reason":
+        ReasonCommand.run(rest);
+        break;
+      case "explain":
+        ExplainCommand.run(rest);
+        break;
+      case "validate-profile":
+        ValidateProfileCommand.run(rest);
+        break;
+      default:
+        logger.error("Unknown command: {}", first);
+        printUsageAndExit();
+    }
+  }
+
+  private static void printUsageAndExit() {
+    System.err.println("Usage:");
+    System.err.println("  java -jar eccenca-reasoner.jar reason  --input <file> --reasoner <name> "
+        + "[options] --output <file>");
+    System.err.println("  java -jar eccenca-reasoner.jar explain --input <file> --reasoner <name> "
+        + "-M <mode> [--axiom <expr>] [--max <n>] --explanation <file.md>");
+    System.err.println("  java -jar eccenca-reasoner.jar validate-profile --input <file> "
+        + "[--catalog <file>] [--profile Full|DL|EL|QL|RL]");
+    System.exit(2);
+  }
+}

@@ -1,0 +1,88 @@
+version: '3'
+
+vars:
+  TRIVY_VERSION: v0.73.0
+  TRIVY_BIN: '.bin/trivy{{if eq OS "windows"}}.exe{{end}}'
+
+tasks:
+  build:
+    desc: Compile, run unit tests, package
+    cmds:
+      - mvn clean package
+
+  clean:
+    desc: Remove build artifacts and trivy binary
+    cmds:
+      - task: clean:build
+      - task: clean:trivy
+
+  clean:build:
+    desc: Remove Maven build artifacts (target/)
+    cmds:
+      - mvn clean
+
+  clean:trivy:
+    desc: Remove trivy cache and binary
+    cmds:
+      - task: clean:trivy:cache
+      - task: clean:trivy:binary
+
+  clean:trivy:binary:
+    desc: Remove trivy binary
+    cmds:
+      - rm -rf ./.bin
+
+  clean:trivy:cache:
+    desc: Remove trivy's vulnerability database cache for this project
+    cmds:
+      - |
+        set -e
+        if [ ! -d ./.trivy-cache ]; then
+          echo "No trivy cache to clean."
+          exit 0
+        fi
+        INSTALLED_FOR_CLEANUP=false
+        if [ ! -f {{.TRIVY_BIN}} ]; then
+          INSTALLED_FOR_CLEANUP=true
+          task tool:trivy
+        fi
+        {{.TRIVY_BIN}} --cache-dir ./.trivy-cache clean --all
+        rm -rf ./.trivy-cache
+        if [ "$INSTALLED_FOR_CLEANUP" = true ]; then
+          rm -rf ./.bin
+        fi
+
+  tool:trivy:
+    desc: Ensure trivy binary is available locally
+    status:
+      - test -f {{.TRIVY_BIN}}
+    cmds:
+      - cmd: mkdir -p ./.bin
+        platforms: [linux, darwin]
+      - cmd: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b ./.bin {{.TRIVY_VERSION}}
+        platforms: [linux, darwin]
+      - cmd: >-
+          powershell -NoProfile -Command
+          "New-Item -ItemType Directory -Force -Path .bin | Out-Null;
+          Invoke-WebRequest -Uri 'https://github.com/aquasecurity/trivy/releases/download/{{.TRIVY_VERSION}}/trivy_{{trimPrefix "v" .TRIVY_VERSION}}_windows-64bit.zip' -OutFile .bin/trivy.zip;
+          Expand-Archive -Path .bin/trivy.zip -DestinationPath .bin -Force;
+          Remove-Item .bin/trivy.zip"
+        platforms: [windows]
+
+  check:verify:
+    desc: mvn verify (integration tests + quality gates)
+    cmds:
+      - mvn verify
+
+  check:trivy:
+    desc: Scan built jar for vulnerabilities
+    deps: [tool:trivy]
+    cmds:
+      - test -f target/eccenca-reasoner.jar || task build
+      - '{{.TRIVY_BIN}} --cache-dir ./.trivy-cache rootfs --scanners vuln target/eccenca-reasoner.jar'
+
+  check:
+    desc: Run all checks
+    cmds:
+      - task: check:verify
+      - task: check:trivy

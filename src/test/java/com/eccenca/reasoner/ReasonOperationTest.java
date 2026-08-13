@@ -1,0 +1,214 @@
+package com.eccenca.reasoner;
+
+import org.junit.jupiter.api.Test;
+import org.semanticweb.elk.owlapi.ElkReasonerFactory;
+import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.AxiomType;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLClass;
+import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyManager;
+import org.semanticweb.owlapi.model.OWLSubClassOfAxiom;
+import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
+
+import java.util.HashMap;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Integration tests for {@link ReasonOperation#reasonCreateNewOntology}, driven against a real
+ * ELK reasoner (already a project dependency) over small in-memory ontologies built with the
+ * OWLAPI directly - no files, no IOHelper, no ReasonerFactoryHelper needed, since the method
+ * under test takes an OWLReasonerFactory directly.
+ *
+ * Each test isolates a single option flag by starting from {@link ReasonOperation#getDefaultOptions()}
+ * and overriding just the one under test, so a failure points at exactly one behavior.
+ *
+ * NOTE: --exclude-tautologies (both "structural" and hermit-based modes) and
+ * --exclude-external-entities are intentionally NOT covered here. Reliably forcing the reasoner
+ * to emit a genuinely tautological axiom, or an axiom referencing an entity outside the input
+ * signature, needs either imports/EMR fixtures or ontology constructions whose exact reasoner
+ * output isn't safely predictable without running the reasoner interactively. Treat those two
+ * options as needing dedicated follow-up tests once real-world fixture ontologies are available.
+ */
+class ReasonOperationTest {
+
+  private static final String NS = "http://example.org/test#";
+
+  private static final OWLReasonerFactory REASONER_FACTORY = new ElkReasonerFactory();
+
+  private static OWLClass cls(OWLDataFactory df, String name) {
+    return df.getOWLClass(IRI.create(NS + name));
+  }
+
+  private static Map<String, String> optionsWith(String key, String value) {
+    Map<String, String> options = new HashMap<>(ReasonOperation.getDefaultOptions());
+    options.put(key, value);
+    return options;
+  }
+
+  // --- baseline: a clean, already-fully-asserted hierarchy produces nothing new -------------
+
+  @Test
+  void defaultOptions_onFullyAssertedHierarchy_producesEmptyOntology() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = cls(df, "A");
+    OWLClass b = cls(df, "B");
+    OWLClass c = cls(df, "C");
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(b, c));
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(
+        input, REASONER_FACTORY, ReasonOperation.getDefaultOptions());
+
+    // Direct-only subclass generator re-derives only what's already asserted (excluded as
+    // duplicates) and owl:Thing edges (excluded by exclude-owl-thing) - nothing survives.
+    assertEquals(0, output.getAxiomCount());
+  }
+
+  // --- include-indirect: surfaces the transitively-implied edge -----------------------------
+
+  @Test
+  void includeIndirect_addsTransitivelyImpliedSubclassEdge() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = cls(df, "A");
+    OWLClass b = cls(df, "B");
+    OWLClass c = cls(df, "C");
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(b, c));
+
+    Map<String, String> options = new HashMap<>(ReasonOperation.getDefaultOptions());
+    options.put("include-indirect", "true");
+    options.put("exclude-duplicate-axioms", "false");
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(input, REASONER_FACTORY, options);
+
+    OWLSubClassOfAxiom aB = df.getOWLSubClassOfAxiom(a, b);
+    OWLSubClassOfAxiom aC = df.getOWLSubClassOfAxiom(a, c);
+    OWLSubClassOfAxiom bC = df.getOWLSubClassOfAxiom(b, c);
+
+    assertTrue(output.containsAxiom(aB), "direct edge A subClassOf B should still be present");
+    assertTrue(output.containsAxiom(aC), "transitively implied A subClassOf C should be surfaced");
+    assertTrue(output.containsAxiom(bC), "direct edge B subClassOf C should still be present");
+
+    // 3 logical axioms + declarations for A, B, C (none were declared explicitly in the input).
+    assertEquals(6, output.getAxiomCount());
+    assertEquals(3, output.getAxiomCount(AxiomType.DECLARATION));
+  }
+
+  // --- exclude-owl-thing: on/off ---------------------------------------------------------------
+
+  @Test
+  void excludeOwlThingTrue_dropsTheTopEdgeForAnIsolatedClass() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass d = cls(df, "D");
+    manager.addAxiom(input, df.getOWLDeclarationAxiom(d)); // exists, but no asserted superclass
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(
+        input, REASONER_FACTORY, ReasonOperation.getDefaultOptions());
+
+    assertEquals(0, output.getAxiomCount(),
+        "D subClassOf owl:Thing is the only inferable axiom and should be filtered by default");
+  }
+
+  @Test
+  void excludeOwlThingFalse_keepsTheTopEdgeForAnIsolatedClass() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass d = cls(df, "D");
+    manager.addAxiom(input, df.getOWLDeclarationAxiom(d));
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(
+        input, REASONER_FACTORY, optionsWith("exclude-owl-thing", "false"));
+
+    OWLSubClassOfAxiom dThing = df.getOWLSubClassOfAxiom(d, df.getOWLThing());
+    assertTrue(output.containsAxiom(dThing));
+
+    // D was already declared in the input, so addMissingDeclarations should not duplicate it.
+    assertEquals(1, output.getAxiomCount());
+    assertEquals(0, output.getAxiomCount(AxiomType.DECLARATION));
+  }
+
+  // --- exclude-duplicate-axioms: on/off --------------------------------------------------------
+
+  @Test
+  void excludeDuplicateAxiomsTrue_dropsAnAlreadyAssertedInference() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = cls(df, "A");
+    OWLClass b = cls(df, "B");
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, b));
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(
+        input, REASONER_FACTORY, ReasonOperation.getDefaultOptions());
+
+    assertEquals(0, output.getAxiomCount(),
+        "the only inferable axiom duplicates what's already asserted in the input");
+  }
+
+  @Test
+  void excludeDuplicateAxiomsFalse_keepsTheReDerivedAssertedAxiom() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = cls(df, "A");
+    OWLClass b = cls(df, "B");
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, b));
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(
+        input, REASONER_FACTORY, optionsWith("exclude-duplicate-axioms", "false"));
+
+    assertTrue(output.containsAxiom(df.getOWLSubClassOfAxiom(a, b)));
+    // 1 logical axiom + declarations for A and B (neither was explicitly declared in the input).
+    assertEquals(3, output.getAxiomCount());
+    assertEquals(2, output.getAxiomCount(AxiomType.DECLARATION));
+  }
+
+  // --- the output ontology never contains the input's own asserted axioms verbatim -----------
+
+  @Test
+  void outputOntology_neverContainsInputsOwnAssertedAxioms_evenWhenKeptDueToOtherFlags() throws Exception {
+    // "create-new-ontology" semantics: even when we deliberately re-derive an asserted axiom
+    // (exclude-duplicate-axioms=false) the *input* ontology itself must remain untouched.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = cls(df, "A");
+    OWLClass b = cls(df, "B");
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, b));
+    long inputAxiomCountBefore = input.getAxiomCount();
+
+    ReasonOperation.reasonCreateNewOntology(
+        input, REASONER_FACTORY, optionsWith("exclude-duplicate-axioms", "false"));
+
+    assertEquals(inputAxiomCountBefore, input.getAxiomCount(),
+        "input ontology must never be mutated by reasoning");
+  }
+
+  /**
+   * NOTE: an "axiom-generators=disjointclasses" behavioral test was deliberately left out.
+   * OWLAPI's InferredDisjointClassesAxiomGenerator uses a "siblings under the same parent are
+   * probably disjoint" heuristic rather than pure logical entailment, so what it produces for
+   * two arbitrary classes isn't something to assert on without actually running it and reading
+   * the result - guessing here would risk a wrong, flaky assertion. Worth adding once you can
+   * run the suite and inspect real output for a fixture ontology with a known class hierarchy.
+   */
+}
