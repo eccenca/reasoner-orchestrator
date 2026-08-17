@@ -34,6 +34,45 @@ class ValidateProfileOperationTest {
     return manager.createOntology(IRI.create(NS + "onto"));
   }
 
+  /**
+   * (A ⊓ B) ⊑ C. EL allows an intersection anywhere, while QL's subclass position admits only a
+   * named class or ∃p.owl:Thing - so this ontology tells the EL checker apart from the QL one.
+   * (Note it does <em>not</em> separate EL from RL, which permits intersections in the subclass
+   * position too; the EL/QL pair below is what pins the mapping down.)
+   */
+  private static OWLOntology elButNotQlOntology() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLClass c = df.getOWLClass(IRI.create(NS + "C"));
+    manager.addAxiom(onto, df.getOWLDeclarationAxiom(a));
+    manager.addAxiom(onto, df.getOWLDeclarationAxiom(b));
+    manager.addAxiom(onto, df.getOWLDeclarationAxiom(c));
+    manager.addAxiom(onto,
+        df.getOWLSubClassOfAxiom(df.getOWLObjectIntersectionOf(a, b), c));
+    return onto;
+  }
+
+  /**
+   * p ⊑ q⁻. Inverse properties are available in QL (and RL) but have no place in EL, so this is
+   * the mirror image of {@link #elButNotQlOntology()}.
+   */
+  private static OWLOntology qlButNotElOntology() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    OWLObjectProperty q = df.getOWLObjectProperty(IRI.create(NS + "q"));
+    manager.addAxiom(onto, df.getOWLDeclarationAxiom(p));
+    manager.addAxiom(onto, df.getOWLDeclarationAxiom(q));
+    manager.addAxiom(onto, df.getOWLSubObjectPropertyOfAxiom(p, df.getOWLObjectInverseOf(q)));
+    return onto;
+  }
+
   // --- validProfiles() -------------------------------------------------------------------
 
   @Test
@@ -85,8 +124,31 @@ class ValidateProfileOperationTest {
 
   @Test
   void check_onValidOntology_reportsInProfile() throws Exception {
-    OWLProfileReport report = ValidateProfileOperation.check(emptyOntology(), "EL");
+    // Deliberately non-empty: an empty ontology is in every profile, so it could not tell a
+    // working checker apart from one that ignores the ontology altogether.
+    OWLProfileReport report = ValidateProfileOperation.check(elButNotQlOntology(), "EL");
     assertTrue(report.isInProfile());
+    assertTrue(report.getViolations().isEmpty());
+  }
+
+  /**
+   * The profile name must resolve to the matching checker, not merely to *some* checker. Two
+   * ontologies that sit on opposite sides of the EL/QL divide pin that mapping down: swapping
+   * the entries in ValidateProfileOperation's PROFILES map would fail this test.
+   */
+  @Test
+  void check_resolvesEachNameToItsOwnChecker() throws Exception {
+    OWLOntology elOnly = elButNotQlOntology();
+    assertTrue(ValidateProfileOperation.check(elOnly, "EL").isInProfile(),
+        "(A and B) subClassOf C is valid OWL 2 EL");
+    assertFalse(ValidateProfileOperation.check(elOnly, "QL").isInProfile(),
+        "an intersection is not allowed in a QL subclass position");
+
+    OWLOntology qlOnly = qlButNotElOntology();
+    assertTrue(ValidateProfileOperation.check(qlOnly, "QL").isInProfile(),
+        "p subPropertyOf inverse(q) is valid OWL 2 QL");
+    assertFalse(ValidateProfileOperation.check(qlOnly, "EL").isInProfile(),
+        "EL has no inverse properties");
   }
 
   @Test

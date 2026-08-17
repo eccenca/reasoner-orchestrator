@@ -3,6 +3,18 @@ package com.eccenca.reasoner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.semanticweb.elk.owlapi.ElkReasonerFactory;
+import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLAxiom;
+import org.semanticweb.owlapi.model.OWLClass;
+import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.model.OWLNamedIndividual;
+import org.semanticweb.owlapi.model.OWLObjectProperty;
+import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyManager;
+import org.semanticweb.owlapi.reasoner.OWLReasoner;
+import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
 import org.semanticweb.owlapi.util.InferredAxiomGenerator;
 import org.semanticweb.owlapi.util.InferredClassAssertionAxiomGenerator;
 import org.semanticweb.owlapi.util.InferredDataPropertyCharacteristicAxiomGenerator;
@@ -20,8 +32,10 @@ import org.semanticweb.owlapi.util.InferredSubObjectPropertyAxiomGenerator;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -235,5 +249,187 @@ class ReasonerHelperTest {
   void oneBadNameAmongGoodOnes_stillThrows() {
     assertThrows(IllegalArgumentException.class, () -> ReasonerHelper.getInferredAxiomGenerators(
         Arrays.asList("subclass", "bogus"), true));
+  }
+
+  // === the generators actually produce the inferences they promise =============================
+  //
+  // Everything above only checks the *mapping* from a name to a generator instance. That cannot
+  // catch a generator that resolves to the right type but computes the wrong axioms - which is a
+  // live risk here, because the direct/indirect variants and the range/domain generators are
+  // hand-rolled subclasses (see the NOTEs in ReasonerHelper). The tests below therefore run each
+  // hand-rolled generator against a real reasoner and assert on the axioms it emits.
+
+  private static final String NS = "http://example.org/test#";
+
+  private static final OWLReasonerFactory ELK = new ElkReasonerFactory();
+  /** ELK is an EL reasoner and rejects property-hierarchy/domain/range queries; HermiT answers them. */
+  private static final OWLReasonerFactory HERMIT = new org.semanticweb.HermiT.ReasonerFactory();
+
+  /** Resolve one generator by name and run it over the ontology, returning the axioms it emits. */
+  private static Set<? extends OWLAxiom> generate(String name, boolean direct, OWLOntology onto,
+      OWLReasonerFactory reasonerFactory) {
+    InferredAxiomGenerator<? extends OWLAxiom> generator =
+        ReasonerHelper.getInferredAxiomGenerators(List.of(name), direct).get(0);
+    OWLDataFactory df = onto.getOWLOntologyManager().getOWLDataFactory();
+    OWLReasoner reasoner = reasonerFactory.createReasoner(onto);
+    try {
+      return generator.createAxioms(df, reasoner);
+    } finally {
+      reasoner.dispose();
+    }
+  }
+
+  // --- subclass: direct vs including-indirect --------------------------------------------------
+
+  @Test
+  void subclass_direct_emitsOnlyTheDirectEdges() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLClass c = df.getOWLClass(IRI.create(NS + "C"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(b, c));
+
+    Set<? extends OWLAxiom> axioms = generate("subclass", true, onto, ELK);
+
+    assertTrue(axioms.contains(df.getOWLSubClassOfAxiom(a, b)));
+    assertTrue(axioms.contains(df.getOWLSubClassOfAxiom(b, c)));
+    assertFalse(axioms.contains(df.getOWLSubClassOfAxiom(a, c)),
+        "A subClassOf C is only indirect, so the direct-only generator must not emit it");
+  }
+
+  @Test
+  void subclass_includingIndirect_emitsTheTransitiveEdgeToo() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLClass c = df.getOWLClass(IRI.create(NS + "C"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(b, c));
+
+    Set<? extends OWLAxiom> axioms = generate("subclass", false, onto, ELK);
+
+    assertTrue(axioms.contains(df.getOWLSubClassOfAxiom(a, b)));
+    assertTrue(axioms.contains(df.getOWLSubClassOfAxiom(a, c)),
+        "the including-indirect generator must surface the transitively implied A subClassOf C");
+    assertFalse(axioms.contains(df.getOWLSubClassOfAxiom(a, a)),
+        "a class is never emitted as its own superclass");
+  }
+
+  // --- classassertion: direct vs indirect -----------------------------------------------------
+
+  /**
+   * Regression test for the NOTE in {@code ReasonerHelper.InferredClassAssertionAxiomGeneratorDirect}:
+   * if that override's signature ever stops matching OWLAPI5's (e.g. the OWLDataFactory parameter
+   * is dropped) it silently becomes a no-op override and the generator falls back to emitting
+   * indirect types as well. assertInstanceOf cannot see that - only the emitted axioms can.
+   */
+  @Test
+  void classassertion_direct_emitsOnlyTheMostSpecificType() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLNamedIndividual i = df.getOWLNamedIndividual(IRI.create(NS + "i"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(onto, df.getOWLClassAssertionAxiom(a, i));
+
+    Set<? extends OWLAxiom> axioms = generate("classassertion", true, onto, ELK);
+
+    assertTrue(axioms.contains(df.getOWLClassAssertionAxiom(a, i)), "A is i's direct type");
+    assertFalse(axioms.contains(df.getOWLClassAssertionAxiom(b, i)),
+        "B is only an indirect type of i and must not be emitted in direct mode");
+  }
+
+  @Test
+  void classassertion_indirect_emitsTheInheritedTypeAsWell() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLNamedIndividual i = df.getOWLNamedIndividual(IRI.create(NS + "i"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(onto, df.getOWLClassAssertionAxiom(a, i));
+
+    Set<? extends OWLAxiom> axioms = generate("classassertion", false, onto, ELK);
+
+    assertTrue(axioms.contains(df.getOWLClassAssertionAxiom(a, i)));
+    assertTrue(axioms.contains(df.getOWLClassAssertionAxiom(b, i)),
+        "i is an A, and every A is a B - the indirect generator must say so");
+  }
+
+  // --- subobjectproperty: direct vs including-indirect -----------------------------------------
+
+  @Test
+  void subobjectproperty_includingIndirect_emitsTheTransitivePropertyEdge() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    OWLObjectProperty q = df.getOWLObjectProperty(IRI.create(NS + "q"));
+    OWLObjectProperty r = df.getOWLObjectProperty(IRI.create(NS + "r"));
+    manager.addAxiom(onto, df.getOWLSubObjectPropertyOfAxiom(p, q));
+    manager.addAxiom(onto, df.getOWLSubObjectPropertyOfAxiom(q, r));
+
+    Set<? extends OWLAxiom> indirect = generate("subobjectproperty", false, onto, HERMIT);
+    assertTrue(indirect.contains(df.getOWLSubObjectPropertyOfAxiom(p, r)),
+        "p subPropertyOf r is implied via q and must be surfaced when indirect edges are wanted");
+
+    Set<? extends OWLAxiom> direct = generate("subobjectproperty", true, onto, HERMIT);
+    assertFalse(direct.contains(df.getOWLSubObjectPropertyOfAxiom(p, r)),
+        "q sits between p and r, so p subPropertyOf r is not a direct edge");
+  }
+
+  // --- the custom range / domain generators ----------------------------------------------------
+
+  @Test
+  void objectpropertyrange_emitsTheMostSpecificInferredRange() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(b, a));
+    manager.addAxiom(onto, df.getOWLObjectPropertyRangeAxiom(p, b));
+
+    Set<? extends OWLAxiom> axioms = generate("objectpropertyrange", true, onto, HERMIT);
+
+    assertTrue(axioms.contains(df.getOWLObjectPropertyRangeAxiom(p, b)),
+        "B is p's range");
+    assertFalse(axioms.contains(df.getOWLObjectPropertyRangeAxiom(p, a)),
+        "A is only a superclass of the range; this generator queries direct ranges only");
+  }
+
+  @Test
+  void objectpropertydomain_emitsTheMostSpecificInferredDomain() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(b, a));
+    manager.addAxiom(onto, df.getOWLObjectPropertyDomainAxiom(p, b));
+
+    Set<? extends OWLAxiom> axioms = generate("objectpropertydomain", true, onto, HERMIT);
+
+    assertTrue(axioms.contains(df.getOWLObjectPropertyDomainAxiom(p, b)),
+        "B is p's domain");
+    assertFalse(axioms.contains(df.getOWLObjectPropertyDomainAxiom(p, a)),
+        "A is only a superclass of the domain; this generator queries direct domains only");
   }
 }

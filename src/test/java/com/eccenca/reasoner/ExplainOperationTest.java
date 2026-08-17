@@ -155,6 +155,131 @@ class ExplainOperationTest {
     assertTrue(markdown.contains("B"));
   }
 
+  /**
+   * The interesting case for -M entailment: an axiom that is <em>not</em> asserted anywhere but
+   * follows from two that are. The justification must be exactly the two asserted axioms that
+   * carry the entailment - which is the whole point of the command.
+   */
+  @Test
+  void entailment_explainsAnUnassertedEntailmentWithItsExactJustification() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLClass c = df.getOWLClass(IRI.create(NS + "C"));
+    OWLAxiom aSubB = df.getOWLSubClassOfAxiom(a, b);
+    OWLAxiom bSubC = df.getOWLSubClassOfAxiom(b, c);
+    manager.addAxiom(onto, aSubB);
+    manager.addAxiom(onto, bSubC);
+    // An unrelated axiom that must not show up in the justification.
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(
+        df.getOWLClass(IRI.create(NS + "X")), df.getOWLClass(IRI.create(NS + "Y"))));
+
+    ExplainOperation.Result result = ExplainOperation.explain(
+        onto, HERMIT, ExplainOperation.Mode.ENTAILMENT, "A SubClassOf: C", 1);
+
+    assertEquals(Set.of(aSubB, bSubC), result.axioms,
+        "A SubClassOf C is entailed exactly by A SubClassOf B plus B SubClassOf C");
+    assertTrue(result.markdown.contains("# Axiom Impact"));
+  }
+
+  /**
+   * The Markdown renders every entity as "[label](IRI)", preferring rdfs:label over the IRI
+   * fragment (see ExplainOperation's AnnotationValueShortFormProvider + LinkingShortFormProvider).
+   * Nothing else in this suite would notice if that link substitution broke.
+   */
+  @Test
+  void markdown_rendersEntitiesAsLinksUsingTheirRdfsLabel() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(onto, df.getOWLAnnotationAssertionAxiom(
+        df.getRDFSLabel(), a.getIRI(), df.getOWLLiteral("Alpha")));
+
+    // Note the axiom is written with A's label, not its IRI fragment - see
+    // entailment_axiomExpressionResolvesEntitiesByRdfsLabel below for why.
+    String markdown = ExplainOperation.explainAsMarkdown(
+        onto, HERMIT, ExplainOperation.Mode.ENTAILMENT, "Alpha SubClassOf: B", 1);
+
+    assertTrue(markdown.contains("[Alpha](" + NS + "A)"),
+        "A carries rdfs:label \"Alpha\" and should render as a labelled Markdown link, was:\n"
+            + markdown);
+    assertTrue(markdown.contains("[B](" + NS + "B)"),
+        "B has no label, so it should fall back to its IRI fragment, was:\n" + markdown);
+  }
+
+  /**
+   * ExplainOperation parses --axiom with the same label-preferring short-form provider it renders
+   * with, so entity names in the expression are resolved as rdfs:labels where a label exists -
+   * the IRI fragment is then no longer a recognised name. That is ROBOT-compatible behaviour, but
+   * it is a sharp edge worth pinning down: the same expression that works on an unlabelled
+   * ontology stops parsing once a label is added.
+   */
+  @Test
+  void entailment_axiomExpressionResolvesEntitiesByRdfsLabel() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(onto, df.getOWLAnnotationAssertionAxiom(
+        df.getRDFSLabel(), a.getIRI(), df.getOWLLiteral("Alpha")));
+
+    // The label is the name that resolves...
+    assertNotEquals("No explanations found.\n", ExplainOperation.explainAsMarkdown(
+        onto, HERMIT, ExplainOperation.Mode.ENTAILMENT, "Alpha SubClassOf: B", 1));
+
+    // ...and the IRI fragment is not, now that a label exists.
+    assertThrows(IllegalArgumentException.class, () -> ExplainOperation.explainAsMarkdown(
+        onto, HERMIT, ExplainOperation.Mode.ENTAILMENT, "A SubClassOf: B", 1));
+  }
+
+  // --- maxExplanations -------------------------------------------------------------------------
+
+  /**
+   * C is unsatisfiable for two completely independent reasons. maxExplanations must cap how many
+   * of them are computed: one justification is 3 axioms, both together are 6.
+   */
+  @Test
+  void maxExplanations_capsHowManyIndependentJustificationsAreReported() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass c = df.getOWLClass(IRI.create(NS + "C"));
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLClass d = df.getOWLClass(IRI.create(NS + "D"));
+    OWLClass e = df.getOWLClass(IRI.create(NS + "E"));
+
+    // Reason 1: C is both an A and a B, which are disjoint.
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(c, a));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(c, b));
+    manager.addAxiom(onto, df.getOWLDisjointClassesAxiom(a, b));
+    // Reason 2: independently, C is both a D and an E, which are also disjoint.
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(c, d));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(c, e));
+    manager.addAxiom(onto, df.getOWLDisjointClassesAxiom(d, e));
+
+    ExplainOperation.Result one = ExplainOperation.explain(
+        onto, HERMIT, ExplainOperation.Mode.UNSATISFIABILITY, null, 1);
+    assertEquals(3, one.axioms.size(),
+        "with maxExplanations=1 only a single 3-axiom justification should be reported");
+
+    ExplainOperation.Result two = ExplainOperation.explain(
+        onto, HERMIT, ExplainOperation.Mode.UNSATISFIABILITY, null, 2);
+    assertEquals(6, two.axioms.size(),
+        "with maxExplanations=2 both independent justifications should be reported");
+  }
+
   @Test
   void entailment_withoutAxiomExpression_throwsIllegalArgumentException() throws Exception {
     OWLOntologyManager manager = OWLManager.createOWLOntologyManager();

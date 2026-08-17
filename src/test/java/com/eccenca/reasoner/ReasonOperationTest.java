@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -26,13 +27,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * Each test isolates a single option flag by starting from {@link ReasonOperation#getDefaultOptions()}
  * and overriding just the one under test, so a failure points at exactly one behavior.
- *
- * NOTE: --exclude-tautologies (both "structural" and hermit-based modes) and
- * --exclude-external-entities are intentionally NOT covered here. Reliably forcing the reasoner
- * to emit a genuinely tautological axiom, or an axiom referencing an entity outside the input
- * signature, needs either imports/EMR fixtures or ontology constructions whose exact reasoner
- * output isn't safely predictable without running the reasoner interactively. Treat those two
- * options as needing dedicated follow-up tests once real-world fixture ontologies are available.
  */
 class ReasonOperationTest {
 
@@ -203,12 +197,159 @@ class ReasonOperationTest {
         "input ontology must never be mutated by reasoning");
   }
 
+  // --- exclude-tautologies: "structural" and the HermiT-backed "true" mode ---------------------
+
   /**
-   * NOTE: an "axiom-generators=disjointclasses" behavioral test was deliberately left out.
-   * OWLAPI's InferredDisjointClassesAxiomGenerator uses a "siblings under the same parent are
-   * probably disjoint" heuristic rather than pure logical entailment, so what it produces for
-   * two arbitrary classes isn't something to assert on without actually running it and reading
-   * the result - guessing here would risk a wrong, flaky assertion. Worth adding once you can
-   * run the suite and inspect real output for a fixture ontology with a known class hierarchy.
+   * "D subClassOf owl:Thing" is the textbook structural tautology (superclass is owl:Thing), and
+   * with exclude-owl-thing switched off it is the one axiom the reasoner emits for an isolated
+   * class - so it is exactly what the structural filter has to catch.
    */
+  @Test
+  void excludeTautologiesStructural_dropsTheOwlThingTautology() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass d = cls(df, "D");
+    manager.addAxiom(input, df.getOWLDeclarationAxiom(d));
+
+    Map<String, String> options = new HashMap<>(ReasonOperation.getDefaultOptions());
+    options.put("exclude-owl-thing", "false"); // otherwise the axiom never reaches the filter
+    options.put("exclude-tautologies", "structural");
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(input, REASONER_FACTORY, options);
+
+    assertEquals(0, output.getAxiomCount(),
+        "D subClassOf owl:Thing is structurally tautological and must be filtered");
+  }
+
+  /**
+   * The same axiom via the other branch: any value other than "false"/"structural" means "use a
+   * real reasoner (HermiT over an empty ontology) to decide entailment". A tautology is entailed
+   * by the empty ontology by definition, so it must be dropped here too.
+   */
+  @Test
+  void excludeTautologiesTrue_usesTheReasonerAndDropsTheOwlThingTautology() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass d = cls(df, "D");
+    manager.addAxiom(input, df.getOWLDeclarationAxiom(d));
+
+    Map<String, String> options = new HashMap<>(ReasonOperation.getDefaultOptions());
+    options.put("exclude-owl-thing", "false");
+    options.put("exclude-tautologies", "true");
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(input, REASONER_FACTORY, options);
+
+    assertEquals(0, output.getAxiomCount(),
+        "the HermiT tautology checker must recognise D subClassOf owl:Thing as entailed by nothing");
+  }
+
+  @Test
+  void excludeTautologiesFalse_keepsANonTautologicalInference() throws Exception {
+    // Control for the two tests above: with the filter off, a genuine (non-tautological)
+    // inference is of course still kept - the filter is not just dropping everything.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = cls(df, "A");
+    OWLClass b = cls(df, "B");
+    OWLClass c = cls(df, "C");
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(b, c));
+
+    Map<String, String> options = new HashMap<>(ReasonOperation.getDefaultOptions());
+    options.put("include-indirect", "true");
+    options.put("exclude-tautologies", "structural");
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(input, REASONER_FACTORY, options);
+
+    assertTrue(output.containsAxiom(df.getOWLSubClassOfAxiom(a, c)),
+        "A subClassOf C says something about the ontology and is not a tautology");
+  }
+
+  // --- exclude-external-entities ----------------------------------------------------------------
+
+  /**
+   * The input signature is taken with imports INCLUDED, so entities from imported ontologies are
+   * <em>not</em> external either - which leaves the OWL built-ins as the entities this filter can
+   * actually catch. owl:Thing is not in the signature of an ontology that merely declares D, so
+   * "D subClassOf owl:Thing" is the axiom to test with (again with exclude-owl-thing off, so that
+   * the owl:Thing filter isn't the thing doing the work).
+   */
+  @Test
+  void excludeExternalEntitiesTrue_dropsAnAxiomReferencingAnEntityOutsideTheInputSignature()
+      throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass d = cls(df, "D");
+    manager.addAxiom(input, df.getOWLDeclarationAxiom(d));
+    assertFalse(input.getSignature().contains(df.getOWLThing()),
+        "precondition: owl:Thing is not part of this input's signature");
+
+    Map<String, String> options = new HashMap<>(ReasonOperation.getDefaultOptions());
+    options.put("exclude-owl-thing", "false");
+    options.put("exclude-external-entities", "true");
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(input, REASONER_FACTORY, options);
+
+    assertEquals(0, output.getAxiomCount(),
+        "owl:Thing is outside the input signature, so the axiom must be filtered");
+  }
+
+  @Test
+  void excludeExternalEntitiesTrue_keepsAxiomsWhoseEntitiesAreAllFromTheInput() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = cls(df, "A");
+    OWLClass b = cls(df, "B");
+    OWLClass c = cls(df, "C");
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(b, c));
+
+    Map<String, String> options = new HashMap<>(ReasonOperation.getDefaultOptions());
+    options.put("include-indirect", "true");
+    options.put("exclude-external-entities", "true");
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(input, REASONER_FACTORY, options);
+
+    assertTrue(output.containsAxiom(df.getOWLSubClassOfAxiom(a, c)),
+        "A and C both come from the input, so the inference must survive the filter");
+  }
+
+  // --- axiom-generators: something other than subclass -----------------------------------------
+
+  /**
+   * A disjointness that is entailed but never asserted: A ⊑ B and B is disjoint from C, therefore
+   * A is disjoint from C. Driven by HermiT rather than the class-level ELK factory, since ELK
+   * (an EL reasoner) does not answer getDisjointClasses queries.
+   */
+  @Test
+  void axiomGeneratorsDisjointclasses_emitsAnEntailedDisjointness() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = cls(df, "A");
+    OWLClass b = cls(df, "B");
+    OWLClass c = cls(df, "C");
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(input, df.getOWLDisjointClassesAxiom(b, c));
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(
+        input, new org.semanticweb.HermiT.ReasonerFactory(),
+        optionsWith("axiom-generators", "disjointclasses"));
+
+    assertTrue(output.containsAxiom(df.getOWLDisjointClassesAxiom(a, c)),
+        "A is disjoint from C because A is a B and B is disjoint from C");
+    assertFalse(output.containsAxiom(df.getOWLDisjointClassesAxiom(b, c)),
+        "B disjoint C is asserted in the input and should be dropped as a duplicate");
+  }
 }
