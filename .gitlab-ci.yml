@@ -16,7 +16,7 @@ variables:
   # to add flags to the `mvn` invocations in the Taskfile.
   MAVEN_ARGS: "--batch-mode --no-transfer-progress --errors"
   # Pinned so the pipeline is reproducible; matches the version used locally.
-  TASK_VERSION: "v3.52.0"
+  TASK_VERSION: "v3.51.1"
 
 # Run on merge requests and on branch pushes, but never twice for the same commit: when a
 # branch has an open MR, only the MR pipeline runs.
@@ -31,17 +31,14 @@ workflow:
 check:
   stage: check
   # JDK 17 to match <maven.compiler.release>17</maven.compiler.release> in pom.xml.
-  image: maven:3.9-eclipse-temurin-17
+  image: maven:3.9-eclipse-temurin-17-alpine
   # If this GitLab instance has no shared runners, uncomment and set your runner's tag:
   # tags:
   #   - docker
   interruptible: true
-  before_script:
-    # The Taskfile shells out to curl (trivy install); the image may not ship it.
-    - command -v curl >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq curl)
+  script:
     - sh -c "$(curl --location https://taskfile.dev/install.sh)" -- -d -b /usr/local/bin "$TASK_VERSION"
     - task --version
-  script:
     - task check
   cache:
     # Dependencies change only when pom.xml changes.
