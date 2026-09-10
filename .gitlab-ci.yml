@@ -1,0 +1,65 @@
+# GitLab CI pipeline for eccenca-reasoner.
+#
+# The whole quality gate is a single command - `task check` - so that CI runs exactly what
+# developers run locally (mvn verify + a trivy vulnerability scan of the shaded jar). Anything
+# that should be enforced belongs in the Taskfile, not here; this file only provides the
+# environment and wires up caching, reports and artifacts.
+
+stages:
+  - check
+
+variables:
+  # Keep the local Maven repository inside the project directory: GitLab's cache can only
+  # carry paths under $CI_PROJECT_DIR, and ~/.m2 is outside it.
+  MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+  # Maven 3.9+ picks these up automatically, which keeps the CI log readable without having
+  # to add flags to the `mvn` invocations in the Taskfile.
+  MAVEN_ARGS: "--batch-mode --no-transfer-progress --errors"
+  # Pinned so the pipeline is reproducible; matches the version used locally.
+  TASK_VERSION: "v3.52.0"
+
+# Run on merge requests and on branch pushes, but never twice for the same commit: when a
+# branch has an open MR, only the MR pipeline runs.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+check:
+  stage: check
+  # JDK 17 to match <maven.compiler.release>17</maven.compiler.release> in pom.xml.
+  image: maven:3.9-eclipse-temurin-17
+  # If this GitLab instance has no shared runners, uncomment and set your runner's tag:
+  # tags:
+  #   - docker
+  interruptible: true
+  before_script:
+    # The Taskfile shells out to curl (trivy install); the image may not ship it.
+    - command -v curl >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq curl)
+    - sh -c "$(curl --location https://taskfile.dev/install.sh)" -- -d -b /usr/local/bin "$TASK_VERSION"
+    - task --version
+  script:
+    - task check
+  cache:
+    # Dependencies change only when pom.xml changes.
+    - key:
+        files:
+          - pom.xml
+      paths:
+        - .m2/repository
+    # The trivy binary and its vulnerability database are expensive to fetch every run.
+    # Shared across branches on purpose - the DB is not branch-specific.
+    - key: trivy-db
+      paths:
+        - .bin
+        - .trivy-cache
+  artifacts:
+    when: always # keep the test report even (especially) when the gate fails
+    paths:
+      - target/eccenca-reasoner.jar
+    reports:
+      junit: target/surefire-reports/TEST-*.xml
+    expire_in: 1 week
