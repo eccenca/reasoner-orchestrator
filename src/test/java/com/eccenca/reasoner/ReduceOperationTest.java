@@ -129,4 +129,23 @@ class ReduceOperationTest {
     assertEquals(before, onto.getAxiomCount());
     assertTrue(onto.containsAxiom(df.getOWLSubClassOfAxiom(a, b)));
   }
+
+  @Test
+  void keepsSubClassOfEdgesBetweenEquivalentClasses() throws Exception {
+    // A ⊑ B and B ⊑ A make A and B equivalent; neither is the other's direct superclass, but
+    // removing the edges would lose the equivalence.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = cls(df, "A");
+    OWLClass b = cls(df, "B");
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(b, a));
+
+    ReduceOperation.reduce(onto, REASONER_FACTORY);
+
+    assertTrue(onto.containsAxiom(df.getOWLSubClassOfAxiom(a, b)));
+    assertTrue(onto.containsAxiom(df.getOWLSubClassOfAxiom(b, a)));
+  }
 }

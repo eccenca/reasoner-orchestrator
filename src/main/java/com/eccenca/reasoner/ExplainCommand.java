@@ -38,7 +38,8 @@ import java.nio.file.Files;
  *                       whole input ontology or its imports closure.
  *   --format            nt (default, N-Triples) | ttl (Turtle). Only relevant with --output.
  *
- * No CLI framework/dependency is used - arguments are parsed by hand below.
+ * No CLI framework/dependency is used - arguments are parsed by hand below. Unknown
+ * arguments and invalid values are rejected.
  */
 public final class ExplainCommand {
 
@@ -46,16 +47,25 @@ public final class ExplainCommand {
 
   private ExplainCommand() {}
 
-  public static void run(String[] args) throws Exception {
-    String inputPath = null;
+  /** The parsed command line, with every option's default filled in. */
+  static final class Options {
+    String inputPath;
     String reasonerName = "hermit";
-    String mode = "entailment";
-    String axiom = null;
+    ExplainOperation.Mode mode = ExplainOperation.Mode.ENTAILMENT;
+    String axiom;
     int max = 1;
-    String catalogPath = null;
-    String explanationPath = null;
-    String outputPath = null;
+    String catalogPath;
+    String explanationPath;
+    String outputPath;
     String format = "nt";
+  }
+
+  public static void run(String[] args) throws Exception {
+    run(parse(args));
+  }
+
+  static Options parse(String[] args) {
+    Options o = new Options();
 
     for (int i = 0; i < args.length; i++) {
       String arg = args[i];
@@ -65,80 +75,82 @@ public final class ExplainCommand {
           break;
         case "--input":
         case "-i":
-          inputPath = Args.requireValue(args, ++i, arg);
+          o.inputPath = Args.requireValue(args, ++i, arg);
           break;
         case "--reasoner":
         case "-r":
-          reasonerName = Args.requireValue(args, ++i, arg);
+          o.reasonerName = Args.requireValue(args, ++i, arg);
           break;
         case "--mode":
         case "-M":
-          mode = Args.requireValue(args, ++i, arg);
+          o.mode = ExplainOperation.Mode.parse(Args.requireValue(args, ++i, arg));
           break;
         case "--axiom":
         case "-a":
-          axiom = Args.requireValue(args, ++i, arg);
+          o.axiom = Args.requireValue(args, ++i, arg);
           break;
         case "--max":
         case "-m":
-          max = Integer.parseInt(Args.requireValue(args, ++i, arg));
+          o.max = Args.requireInt(Args.requireValue(args, ++i, arg), arg);
           break;
         case "--catalog":
-          catalogPath = Args.requireValue(args, ++i, arg);
+          o.catalogPath = Args.requireValue(args, ++i, arg);
           break;
         case "--explanation":
         case "-e":
-          explanationPath = Args.requireValue(args, ++i, arg);
+          o.explanationPath = Args.requireValue(args, ++i, arg);
           break;
         case "--output":
         case "-o":
-          outputPath = Args.requireValue(args, ++i, arg);
+          o.outputPath = Args.requireValue(args, ++i, arg);
           break;
         case "--format":
-          format = Args.requireValue(args, ++i, arg);
+          o.format = Args.requireValue(args, ++i, arg);
           break;
         default:
-          logger.warn("Ignoring unrecognized argument: {}", arg);
+          throw Args.unknownArgument(arg);
       }
     }
 
-    if (inputPath == null) {
+    if (o.inputPath == null) {
       throw new IllegalArgumentException("--input is required");
     }
-    if (explanationPath == null) {
+    if (o.explanationPath == null) {
       throw new IllegalArgumentException("--explanation is required");
     }
-    if (max < 1) {
+    if (o.max < 1) {
       throw new IllegalArgumentException("--max must be >= 1");
     }
-    if (outputPath != null && !"nt".equalsIgnoreCase(format) && !"ttl".equalsIgnoreCase(format)) {
+    if (o.outputPath != null && !"nt".equalsIgnoreCase(o.format)
+        && !"ttl".equalsIgnoreCase(o.format)) {
       throw new IllegalArgumentException("--format must be nt or ttl");
     }
+    return o;
+  }
 
-    ExplainOperation.Mode parsedMode = ExplainOperation.Mode.parse(mode);
+  static void run(Options o) throws Exception {
+    logger.info("Loading ontology from {}", o.inputPath);
+    OWLOntology inputOntology = IOHelper.loadOntology(o.inputPath, o.catalogPath);
 
-    logger.info("Loading ontology from {}", inputPath);
-    OWLOntology inputOntology = IOHelper.loadOntology(inputPath, catalogPath);
+    OWLReasonerFactory reasonerFactory = ReasonerFactoryHelper.getReasonerFactory(o.reasonerName);
 
-    OWLReasonerFactory reasonerFactory = ReasonerFactoryHelper.getReasonerFactory(reasonerName);
-
-    logger.info("Explaining ({} mode) with reasoner: {}", parsedMode, reasonerName);
+    logger.info("Explaining ({} mode) with reasoner: {}", o.mode, o.reasonerName);
     ExplainOperation.Result result = ExplainOperation.explain(
-        inputOntology, reasonerFactory, parsedMode, axiom, max);
+        inputOntology, reasonerFactory, o.mode, o.axiom, o.max);
 
-    logger.info("Writing explanation to {}", explanationPath);
-    File out = new File(explanationPath);
+    logger.info("Writing explanation to {}", o.explanationPath);
+    File out = new File(o.explanationPath);
     File parent = out.getParentFile();
     if (parent != null) {
       parent.mkdirs();
     }
     Files.write(out.toPath(), result.markdown.getBytes(StandardCharsets.UTF_8));
 
-    if (outputPath != null) {
-      logger.info("Writing explanation axioms to {}", outputPath);
+    if (o.outputPath != null) {
+      logger.info("Writing explanation axioms to {}", o.outputPath);
       OWLDocumentFormat docFormat =
-          "ttl".equalsIgnoreCase(format) ? new TurtleDocumentFormat() : new NTriplesDocumentFormat();
-      File ontOut = new File(outputPath);
+          "ttl".equalsIgnoreCase(o.format) ? new TurtleDocumentFormat() : new NTriplesDocumentFormat();
+      File ontOut = new File(o.outputPath);
       File ontParent = ontOut.getParentFile();
       if (ontParent != null) {
         ontParent.mkdirs();

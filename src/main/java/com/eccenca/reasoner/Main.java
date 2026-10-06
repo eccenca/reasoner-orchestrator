@@ -28,9 +28,21 @@ public class Main {
   private static final Logger logger = LoggerFactory.getLogger(Main.class);
 
   public static void main(String[] args) throws Exception {
+    int exitCode = run(args);
+    if (exitCode != 0) {
+      System.exit(exitCode);
+    }
+  }
+
+  /**
+   * Dispatch to the sub-command. Returns the process exit code: 0 on success, 2 for a missing
+   * or unknown command (after printing usage). Failures inside a command propagate as
+   * exceptions, which end the JVM with exit code 1.
+   */
+  static int run(String[] args) throws Exception {
     if (args.length == 0) {
-      printUsageAndExit();
-      return;
+      printUsage();
+      return 2;
     }
 
     String first = args[0];
@@ -39,34 +51,34 @@ public class Main {
     // Treat the whole thing as a "reason" invocation (this is what "--reason ..." used to do).
     if (first.startsWith("-")) {
       ReasonCommand.run(args);
-      return;
+      return 0;
     }
 
     String[] rest = Arrays.copyOfRange(args, 1, args.length);
     switch (first.toLowerCase()) {
       case "reason":
         ReasonCommand.run(rest);
-        break;
+        return 0;
       case "explain":
         ExplainCommand.run(rest);
-        break;
+        return 0;
       case "validate-profile":
         ValidateProfileCommand.run(rest);
-        break;
+        return 0;
       default:
         logger.error("Unknown command: {}", first);
-        printUsageAndExit();
+        printUsage();
+        return 2;
     }
   }
 
-  private static void printUsageAndExit() {
+  private static void printUsage() {
     System.err.println("Usage:");
-    System.err.println("  java -jar eccenca-reasoner.jar reason  --input <file> --reasoner <name> "
+    System.err.println("  java -jar eccenca-reasoner.jar reason  --input <file> [--reasoner <name>] "
         + "[options] --output <file>");
-    System.err.println("  java -jar eccenca-reasoner.jar explain --input <file> --reasoner <name> "
-        + "-M <mode> [--axiom <expr>] [--max <n>] --explanation <file.md>");
+    System.err.println("  java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] "
+        + "[-M <mode>] [--axiom <expr>] [--max <n>] --explanation <file.md>");
     System.err.println("  java -jar eccenca-reasoner.jar validate-profile --input <file> "
         + "[--catalog <file>] [--profile Full|DL|EL|QL|RL]");
-    System.exit(2);
   }
 }

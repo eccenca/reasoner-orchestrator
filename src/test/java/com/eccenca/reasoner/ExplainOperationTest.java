@@ -3,6 +3,7 @@ package com.eccenca.reasoner;
 import org.junit.jupiter.api.Test;
 import org.semanticweb.HermiT.ReasonerFactory;
 import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.AddImport;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLAxiom;
 import org.semanticweb.owlapi.model.OWLClass;
@@ -367,5 +368,46 @@ class ExplainOperationTest {
 
     assertEquals(markdown, result.markdown);
     assertFalse(result.axioms.isEmpty());
+  }
+
+  // --- entities from imported ontologies ----------------------------------------------------
+
+  @Test
+  void entailment_axiomMayNameClassesDeclaredOnlyInAnImport() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology vocab = manager.createOntology(IRI.create(NS + "vocab"));
+    OWLOntology data = manager.createOntology(IRI.create(NS + "data"));
+    manager.applyChange(new AddImport(data, df.getOWLImportsDeclaration(IRI.create(NS + "vocab"))));
+
+    OWLClass animal = df.getOWLClass(IRI.create(NS + "Animal"));
+    OWLClass cat = df.getOWLClass(IRI.create(NS + "Cat"));
+    OWLClass kitten = df.getOWLClass(IRI.create(NS + "Kitten"));
+    // Animal appears only in vocab, never in the root ontology's own signature.
+    manager.addAxiom(vocab, df.getOWLSubClassOfAxiom(cat, animal));
+    manager.addAxiom(data, df.getOWLSubClassOfAxiom(kitten, cat));
+
+    ExplainOperation.Result result = ExplainOperation.explain(
+        data, HERMIT, ExplainOperation.Mode.ENTAILMENT, "Kitten SubClassOf: Animal", 1);
+
+    assertEquals(java.util.Set.of(
+        df.getOWLSubClassOfAxiom(kitten, cat), df.getOWLSubClassOfAxiom(cat, animal)), result.axioms);
+  }
+
+  @Test
+  void unsatisfiability_onInconsistentOntology_pointsToInconsistencyMode() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLNamedIndividual x = df.getOWLNamedIndividual(IRI.create(NS + "x"));
+    manager.addAxiom(onto, df.getOWLDisjointClassesAxiom(a, b));
+    manager.addAxiom(onto, df.getOWLClassAssertionAxiom(a, x));
+    manager.addAxiom(onto, df.getOWLClassAssertionAxiom(b, x));
+
+    IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+        () -> ExplainOperation.explain(onto, HERMIT, ExplainOperation.Mode.UNSATISFIABILITY, null, 1));
+    assertTrue(e.getMessage().contains("-M inconsistency"), e.getMessage());
   }
 }

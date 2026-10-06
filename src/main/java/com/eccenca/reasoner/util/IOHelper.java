@@ -7,20 +7,21 @@ import org.semanticweb.owlapi.io.FileDocumentSource;
 import org.semanticweb.owlapi.io.StreamDocumentSource;
 import org.semanticweb.owlapi.io.OWLOntologyDocumentSource;
 
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.NodeList;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 /**
  * Helper methods for ontology I/O.
  */
 public class IOHelper {
+
+    private static final Logger logger = LoggerFactory.getLogger(IOHelper.class);
 
     /**
      * Load an ontology from a file path with optional catalog.
@@ -46,25 +47,38 @@ public class IOHelper {
      * vocab3) and entries are not necessarily listed in dependency order in
      * the catalog, so preloading is done in repeated passes: an entry whose
      * own imports aren't registered yet will fail this pass and is retried
-     * once its dependencies have loaded in a later pass. If nothing can make
-     * further progress and entries remain unresolved, that's a genuine error
-     * (missing file, malformed content, or an import target with no catalog
-     * entry at all) and is reported loudly rather than silently ignored.
+     * once its dependencies have loaded in a later pass. Entries that still
+     * can't be loaded once no further progress is made are only an error if the
+     * input actually needs them: loading the input then fails, and the error
+     * lists every unresolved entry with its cause. Entries the input never
+     * imports don't affect the run.
+     *
+     * Every catalog entry is loaded, used or not, so a catalog should list only the input's
+     * imports closure. The cmem plugin builds its catalog exactly that way (from the graph
+     * import tree), so nothing is loaded in vain there.
+     *
+     * A missing input file or catalog file is an error.
      */
     public static OWLOntology loadOntology(String ontologyPath, String catalogPath) throws IOException {
         File ontologyFile = new File(ontologyPath);
+        if (!ontologyFile.isFile()) {
+            throw new FileNotFoundException("Input file not found: " + ontologyFile.getAbsolutePath());
+        }
         File catalogFile = catalogPath != null ? new File(catalogPath) : null;
+        if (catalogFile != null && !catalogFile.isFile()) {
+            throw new FileNotFoundException("Catalog file not found: " + catalogFile.getAbsolutePath());
+        }
 
         OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        Map<String, String> unresolved = Collections.emptyMap();
 
         try {
             String requestedIri = null;
 
-            if (catalogFile != null && catalogFile.isFile()) {
-                manager.setIRIMappers(java.util.Collections
-                        .singleton(new CatalogXmlIRIMapper(catalogFile)));
+            if (catalogFile != null) {
+                Map<String, File> entries = CatalogXmlIRIMapper.parseEntries(catalogFile);
+                manager.setIRIMappers(Collections.singleton(new CatalogXmlIRIMapper(entries)));
 
-                Map<String, File> entries = parseCatalogEntries(catalogFile);
                 requestedIri = findIriForFile(entries, ontologyFile);
 
                 // Exclude the top-level requested document itself - it must be
@@ -75,7 +89,11 @@ public class IOHelper {
                 if (requestedIri != null) {
                     toPreload.remove(requestedIri);
                 }
-                preloadCatalogEntries(manager, toPreload);
+                unresolved = preloadCatalogEntries(manager, toPreload);
+                if (!unresolved.isEmpty()) {
+                    logger.warn(describeUnresolved(unresolved)
+                            + "\n(only an error if the input imports them)");
+                }
             }
 
             // If the requested file was already pulled in during preload (e.g.
@@ -102,8 +120,13 @@ public class IOHelper {
 
             OWLOntologyDocumentSource source = new FileDocumentSource(ontologyFile, format);
             return manager.loadOntologyFromOntologyDocument(source);
-        } catch (OWLOntologyCreationException e) {
-            throw new IOException("Failed to load ontology: " + ontologyPath, e);
+        } catch (OWLOntologyCreationException | UnloadableImportException e) {
+            // UnloadableImportException is unchecked: an owl:imports that could not be loaded.
+            String message = "Failed to load ontology: " + ontologyPath;
+            if (!unresolved.isEmpty()) {
+                message += "\n" + describeUnresolved(unresolved);
+            }
+            throw new IOException(message, e);
         }
     }
 
@@ -112,37 +135,6 @@ public class IOHelper {
      */
     public static OWLOntology loadOntology(String ontologyPath) throws IOException {
         return loadOntology(ontologyPath, null);
-    }
-
-    /**
-     * Parse a simple OASIS XML catalog (as produced by the Python plugin side)
-     * into a map of ontology IRI -> resolved local file.
-     */
-    private static Map<String, File> parseCatalogEntries(File catalogFile) throws IOException {
-        Map<String, File> entries = new LinkedHashMap<>();
-        try {
-            DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-            dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            DocumentBuilder builder = dbf.newDocumentBuilder();
-            Document doc = builder.parse(catalogFile);
-
-            NodeList uriNodes = doc.getElementsByTagName("uri");
-            File baseDir = catalogFile.getParentFile();
-
-            for (int i = 0; i < uriNodes.getLength(); i++) {
-                Element el = (Element) uriNodes.item(i);
-                String iri = el.getAttribute("name");
-                String relPath = el.getAttribute("uri");
-                if (iri == null || iri.isEmpty() || relPath == null || relPath.isEmpty()) {
-                    continue;
-                }
-                File resolved = baseDir != null ? new File(baseDir, relPath) : new File(relPath);
-                entries.put(iri, resolved);
-            }
-        } catch (Exception e) {
-            throw new IOException("Failed to parse catalog: " + catalogFile, e);
-        }
-        return entries;
     }
 
     /**
@@ -178,12 +170,12 @@ public class IOHelper {
      * Documents may import each other in either order, at any chain depth, and
      * may themselves fail to load until their own (possibly nested) imports
      * are already present - so this makes repeated passes until no further
-     * progress is made. Any entry still unresolved after that point is a
-     * genuine error and is reported with the specific IRIs and underlying
-     * causes, rather than silently proceeding with a gap.
+     * progress is made.
+     *
+     * @return the entries still unresolved after that point, IRI -> cause
      */
-    private static void preloadCatalogEntries(OWLOntologyManager manager, Map<String, File> entries)
-            throws IOException {
+    private static Map<String, String> preloadCatalogEntries(OWLOntologyManager manager,
+            Map<String, File> entries) {
         Set<String> remaining = new LinkedHashSet<>(entries.keySet());
         Map<String, String> lastErrors = new LinkedHashMap<>();
 
@@ -229,14 +221,19 @@ public class IOHelper {
             }
         }
 
-        if (!remaining.isEmpty()) {
-            StringBuilder sb = new StringBuilder("Failed to preload catalog entries:");
-            for (String iri : remaining) {
-                sb.append("\n  ").append(iri).append(" -> ")
-                        .append(lastErrors.getOrDefault(iri, "unknown reason"));
-            }
-            throw new IOException(sb.toString());
+        Map<String, String> unresolved = new LinkedHashMap<>();
+        for (String iri : remaining) {
+            unresolved.put(iri, lastErrors.getOrDefault(iri, "unknown reason"));
         }
+        return unresolved;
+    }
+
+    private static String describeUnresolved(Map<String, String> unresolved) {
+        StringBuilder sb = new StringBuilder("Could not preload catalog entries:");
+        for (Map.Entry<String, String> e : unresolved.entrySet()) {
+            sb.append("\n  ").append(e.getKey()).append(" -> ").append(e.getValue());
+        }
+        return sb.toString();
     }
 
     /**
@@ -251,18 +248,16 @@ public class IOHelper {
      * Missing entity types (owl:Class, owl:NamedIndividual, ...) are left for the writer to
      * infer from how each entity is used, since a bare axiom set like this typically carries no
      * explicit Declaration axioms of its own - so, unlike {@link #saveOntology}, this does NOT
-     * disable addMissingTypes. The synthetic ontology-header triple (`<iri> a owl:Ontology`) is
-     * still stripped, since callers typically annotate the real output graph IRI separately.
+     * disable addMissingTypes. The output is post-processed like {@link #saveOntology}.
      */
     public static void saveAxiomsAsOntology(OWLOntologyManager manager, Set<OWLAxiom> axioms,
             File outputFile, OWLDocumentFormat format) throws IOException {
         try {
             OWLOntology ontology = manager.createOntology(axioms);
-            manager.saveOntology(ontology, format, IRI.create(outputFile));
-        } catch (OWLOntologyCreationException | OWLOntologyStorageException e) {
+            write(ontology, format, outputFile);
+        } catch (OWLOntologyCreationException e) {
             throw new IOException("Failed to save axioms: " + outputFile, e);
         }
-        stripOntologyHeaderTriple(outputFile);
     }
 
     /**
@@ -274,7 +269,9 @@ public class IOHelper {
     }
 
     /**
-     * Save an ontology to a file.
+     * Save an ontology to a file. The format is chosen from the file extension; a trailing
+     * ".gz" (e.g. "out.nt.gz") gzip-compresses the output and picks the format from the
+     * extension before it.
      */
     public static void saveOntology(OWLOntology ontology, File outputFile) throws IOException {
         String formatName = getFormatName(outputFile);
@@ -292,30 +289,56 @@ public class IOHelper {
         if (format instanceof RDFDocumentFormat) {
             ((RDFDocumentFormat) format).setAddMissingTypes(false);
         }
-        try {
-            ontology.getOWLOntologyManager().saveOntology(ontology, format, IRI.create(outputFile));
-        } catch (OWLOntologyStorageException e) {
-            throw new IOException("Failed to save ontology: " + outputFile, e);
-        }
-        stripOntologyHeaderTriple(outputFile);
+        write(ontology, format, outputFile);
     }
 
     /**
-     * Post-process a saved ontology file:
+     * Render the ontology, clean it up if it is N-Triples (see {@link #stripOntologyHeaderTriple})
+     * and write it to the file, gzip-compressed if the file name ends in ".gz".
+     */
+    private static void write(OWLOntology ontology, OWLDocumentFormat format, File outputFile)
+            throws IOException {
+        ByteArrayOutputStream rendered = new ByteArrayOutputStream();
+        try {
+            ontology.getOWLOntologyManager().saveOntology(ontology, format, rendered);
+        } catch (OWLOntologyStorageException e) {
+            throw new IOException("Failed to save ontology: " + outputFile, e);
+        }
+        String content = rendered.toString(StandardCharsets.UTF_8);
+        if (format instanceof NTriplesDocumentFormat) {
+            content = stripOntologyHeaderTriple(content);
+        }
+
+        File parent = outputFile.getAbsoluteFile().getParentFile();
+        if (parent != null) {
+            parent.mkdirs();
+        }
+        try (OutputStream out = outputFile.getName().toLowerCase().endsWith(".gz")
+                ? new GZIPOutputStream(new FileOutputStream(outputFile))
+                : new FileOutputStream(outputFile)) {
+            out.write(content.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    /**
+     * Clean up N-Triples output:
      *  - drop the synthetic `<iri> rdf:type owl:Ontology` header triple (callers annotate the
      *    real output graph IRI separately, so this is redundant and about the wrong subject),
      *  - drop OWLAPI's cosmetic section-banner comments (RDFRendererBase writes blocks like
-     *    "# ## Individuals ##" even for N-Triples output; per the N-Triples/Turtle grammar `#`
-     *    starts a comment to end-of-line, so these carry no semantic content and any consumer
-     *    ignores them - but they're still noise, especially since callers often append more
-     *    triples onto this same file afterward),
+     *    "# ## Individuals ##" even for N-Triples output; per the N-Triples grammar `#` starts a
+     *    comment to end-of-line, so these carry no semantic content - but they're still noise,
+     *    especially since callers often append more triples onto this same file afterward),
      *  - collapse any run of now-blank lines left behind by the above into at most one blank
      *    line, so removed banners don't leave visible gaps.
+     *
+     * Only N-Triples is line-based (every literal is on one line), so only N-Triples can be
+     * filtered line by line; in Turtle or RDF/XML a line starting with "#" may be part of a
+     * multi-line literal.
      */
-    private static void stripOntologyHeaderTriple(File file) throws IOException {
+    private static String stripOntologyHeaderTriple(String content) {
         List<String> kept = new ArrayList<>();
         boolean lastWasBlank = false;
-        for (String line : java.nio.file.Files.readAllLines(file.toPath())) {
+        for (String line : content.split("\\R", -1)) {
             if (line.contains("rdf-syntax-ns#type>") && line.contains("2002/07/owl#Ontology>")) {
                 continue;
             }
@@ -332,7 +355,7 @@ public class IOHelper {
         while (!kept.isEmpty() && kept.get(kept.size() - 1).trim().isEmpty()) {
             kept.remove(kept.size() - 1);
         }
-        java.nio.file.Files.write(file.toPath(), kept);
+        return kept.isEmpty() ? "" : String.join("\n", kept) + "\n";
     }
 
     /**

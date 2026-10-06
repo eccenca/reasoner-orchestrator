@@ -8,14 +8,22 @@ No CLI framework - just `java -jar` with hand-parsed arguments and sub-commands.
 The first token selects the operation (`reason`, `explain`, or `validate-profile`):
 
 ```
-java -jar eccenca-reasoner.jar reason  --input <file> --reasoner <name> [options] --output <file>
-java -jar eccenca-reasoner.jar explain --input <file> --reasoner <name> -M <mode> [options] --explanation <file.md>
+java -jar eccenca-reasoner.jar reason  --input <file> [--reasoner <name>] [options] --output <file>
+java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <mode>] [options] --explanation <file.md>
 java -jar eccenca-reasoner.jar validate-profile --input <file> [--catalog <file>] [--profile <name>]
 ```
 
 > **Backwards compatibility:** the old style with a leading `--reason` marker flag
 > (`java -jar eccenca-reasoner.jar --reason --input ...`) still works. If the first token is a
 > flag rather than a sub-command, the whole invocation is treated as a `reason` call.
+
+Arguments are parsed strictly: an unknown argument, a malformed value (e.g. `--max abc`,
+`--include-indirect yes`, `--exclude-tautologies maybe`) or a missing `--input`/`--catalog`
+file stops the run with an error instead of falling back to a default. Boolean options can be
+passed bare (`--reduce`, meaning true) or with `true`/`false`.
+
+Exit codes: `0` on success, `1` when a command fails (the exception is printed to stderr), `2`
+for a missing or unknown command (usage is printed to stderr).
 
 ## `reason`
 
@@ -31,14 +39,14 @@ java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options]
 
 - `--input <file>` or `-i <file>`: Input ontology file. **Required.**
 - `--reasoner <name>` or `-r <name>`: Reasoner to use - see [Available Reasoners](#available-reasoners) below. Default: `elk`.
-- `--axiom-generators <list>` or `-A <list>`: Space-separated list of axiom generators (e.g. `"subclass equivalentclass"`). Default: `subclass`.
+- `--axiom-generators <list>` or `-A <list>`: Space-separated list of axiom generators, as one quoted argument (`-A "subclass equivalentclass"`) or as separate arguments (`-A subclass equivalentclass`). Default: `subclass`. Note that ELK cannot infer property values: with `elk`, `propertyassertion` produces nothing (OWLAPI only logs a warning).
 - `--include-indirect true/false`: Include indirect axioms. Default: `false`.
 - `--exclude-duplicate-axioms true/false`: Drop inferred axioms already asserted in the input ontology. Default: `true`.
 - `--exclude-owl-thing true/false`: Drop inferred axioms referencing `owl:Thing`. Default: `true`.
 - `--exclude-tautologies <mode>`: `false` | `true` | `structural` | `all` (`all` is a synonym for `true`). Default: `false`.
-- `--exclude-external-entities true/false`: Drop inferred axioms that reference entities not in the input ontology's own signature (e.g. pulled in only via imports). Default: `false`.
-- `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports.
-- `--output <file>` or `-o <file>`: Output ontology file. **Required.**
+- `--exclude-external-entities true/false`: Drop inferred axioms that reference entities appearing neither in the input ontology nor in anything it imports. Entities from imported ontologies count as internal and are kept. Default: `false`.
+- `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports. Each entry maps one ontology IRI exactly; relative paths are resolved against the catalog's directory. Every entry is loaded up front, so list only the input's imports closure (as the cmem plugin does); unused entries cost load time and memory.
+- `--output <file>` or `-o <file>`: Output ontology file. **Required.** The format follows the extension (`.nt`, `.ttl`, `.owl`/`.xml`, `.ofn`, `.omn`, `.owx`, `.obo`; anything else is RDF/XML). A trailing `.gz` (e.g. `result.nt.gz`) gzip-compresses the output.
 - `--reduce`: Run a transitive reduction pass after reasoning, removing asserted `SubClassOf`
   axioms between named classes that are redundant (i.e. already implied indirectly through
   another asserted superclass). Can be passed bare (`--reduce`, meaning true) or with
@@ -52,7 +60,7 @@ Computes justifications (minimal sets of axioms responsible for an entailment) a
 to a Markdown file, using the OWL Explanation library.
 
 ```
-java -jar eccenca-reasoner.jar explain --input <file> --reasoner <name> -M <mode> [--axiom <expr>] [--max <n>] --explanation <file.md>
+java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <mode>] [--axiom <expr>] [--max <n>] --explanation <file.md>
 ```
 
 ### Options
@@ -65,10 +73,11 @@ java -jar eccenca-reasoner.jar explain --input <file> --reasoner <name> -M <mode
   - `entailment` (default) - why the ontology entails the axiom given via `--axiom`.
   - `inconsistency` - why the ontology is inconsistent (explains `owl:Thing SubClassOf owl:Nothing`).
   - `unsatisfiability` - why each named class is unsatisfiable (explains `C SubClassOf owl:Nothing`
-    for every unsatisfiable class).
+    for every unsatisfiable class). On an inconsistent ontology this stops with an error pointing
+    to `-M inconsistency`, since then every class is unsatisfiable.
 - `--axiom <expr>` or `-a <expr>`: The axiom to explain, in **Manchester syntax** (e.g.
   `"Cat SubClassOf: Animal"`). **Required for `-M entailment`**, ignored otherwise. Entity names
-  are resolved against the ontology (by `rdfs:label` or IRI fragment); full IRIs in `<...>` also work.
+  are resolved against the ontology and its imports (by `rdfs:label` or IRI fragment); full IRIs in `<...>` also work.
 - `--max <n>` or `-m <n>`: Maximum number of explanations to compute per entailment. Default: `1`.
 - `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports.
 - `--explanation <file.md>` or `-e <file.md>`: Output Markdown file. **Required.**
@@ -118,7 +127,7 @@ java -jar eccenca-reasoner.jar validate-profile --input <file> [--catalog <file>
 - `--input <file>` or `-i <file>`: Input ontology file. **Required.**
 - `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports (optional).
 - `--profile <name>` or `-p <name>`: A single profile to check: `Full` | `DL` | `EL` | `QL` | `RL`
-  (case-insensitive). If omitted, every profile is checked.
+  (case-insensitive; printed in this canonical spelling). If omitted, every profile is checked.
 
 Output contract (for scripting): the names of the profiles the ontology conforms to are printed
 to **stdout**, one per line, in the order Full, DL, EL, QL, RL. Nothing else goes to stdout (all
@@ -140,9 +149,9 @@ java -jar eccenca-reasoner.jar validate-profile --input onto.owl --profile EL
 
 - `hermit`: HermiT
 - `elk`: ELK
-- `elk_emr`: ELK wrapped in the geneontology `ExpressionMaterializingReasoner`. This is how you
-  get EMR (Entailment Minimization Reasoning). There is no separate `--emr` flag; requesting
-  `elk_emr` as the reasoner is what triggers it.
+- `elk_emr`: ELK wrapped in the geneontology `ExpressionMaterializingReasoner` (EMR), which
+  additionally infers existential restrictions (`C SubClassOf: R some D`) as superclasses. There
+  is no separate `--emr` flag; requesting `elk_emr` as the reasoner is what triggers it.
 - `jfact`: JFact
 - `structural`: OWLAPI's built-in structural reasoner (lightweight, no real inference)
 

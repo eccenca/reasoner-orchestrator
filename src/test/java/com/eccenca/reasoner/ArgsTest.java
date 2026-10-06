@@ -116,4 +116,47 @@ class ArgsTest {
     assertFalse(value);
     assertEquals(1, i, "explicit value should be consumed so the loop skips it");
   }
+
+  // --- strictness -----------------------------------------------------------------------------
+
+  @Test
+  void readBooleanFlag_nonBooleanValue_isRejected() {
+    String[] args = {"--include-indirect", "yes"};
+    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+        () -> Args.readBooleanFlag(args, 0));
+    assertTrue(ex.getMessage().contains("--include-indirect"), ex.getMessage());
+    assertTrue(ex.getMessage().contains("yes"), ex.getMessage());
+  }
+
+  // --- multi-valued flags -------------------------------------------------------------------
+
+  @Test
+  void lastValueIndex_coversEveryValueUpToTheNextFlag() {
+    String[] args = {"-A", "subclass", "classassertion", "--reduce"};
+    int last = Args.lastValueIndex(args, 0, "-A");
+    assertEquals(2, last);
+    assertEquals("subclass classassertion", Args.joinValues(args, 0, last));
+  }
+
+  @Test
+  void lastValueIndex_runsToEndOfArgs() {
+    String[] args = {"-A", "subclass", "classassertion"};
+    assertEquals(2, Args.lastValueIndex(args, 0, "-A"));
+  }
+
+  @Test
+  void lastValueIndex_withoutValue_isRejected() {
+    String[] args = {"-A", "--reduce"};
+    assertThrows(IllegalArgumentException.class, () -> Args.lastValueIndex(args, 0, "-A"));
+  }
+
+  // --- requireInt -----------------------------------------------------------------------------
+
+  @Test
+  void requireInt_parsesAndRejects() {
+    assertEquals(3, Args.requireInt("3", "--max"));
+    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+        () -> Args.requireInt("abc", "--max"));
+    assertEquals("--max must be an integer, got \"abc\"", ex.getMessage());
+  }
 }

@@ -10,10 +10,13 @@ import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLObjectSomeValuesFrom;
 import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyID;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
+import org.semanticweb.owlapi.reasoner.BufferingMode;
 
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -127,6 +130,42 @@ class ExpressionMaterializingReasonerTest {
           "with no existential restrictions in the ontology, nothing anonymous should surface");
     } finally {
       reasoner.dispose();
+    }
+  }
+
+  // --- side effects on the input ------------------------------------------------------------
+
+  @Test
+  void dispose_restoresAnonymousRootAndRemovesHelperOntology() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(); // anonymous, like a header-less N-Triples file
+    OWLOntologyID originalId = onto.getOntologyID();
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(
+        df.getOWLClass(IRI.create(NS + "A")), df.getOWLClass(IRI.create(NS + "B"))));
+
+    ExpressionMaterializingReasoner reasoner =
+        new ExpressionMaterializingReasoner(onto, new ElkReasonerFactory());
+    reasoner.materializeExpressions();
+    reasoner.dispose();
+
+    assertEquals(originalId, onto.getOntologyID());
+    assertEquals(1, manager.getOntologies().size(), "only the input ontology should remain");
+  }
+
+  @Test
+  void bufferingMode_isPassedToWrappedReasoner() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    for (BufferingMode mode : BufferingMode.values()) {
+      ExpressionMaterializingReasoner reasoner =
+          new ExpressionMaterializingReasoner(onto, new ElkReasonerFactory(), mode);
+      try {
+        assertEquals(mode, reasoner.getBufferingMode());
+      } finally {
+        reasoner.dispose();
+      }
     }
   }
 }

@@ -20,8 +20,8 @@ import java.util.Set;
  * This mutates the ontology passed in (removes redundant axioms in place).
  *
  * Scope: this reduces the named-class subsumption hierarchy (SubClassOf axioms between two
- * OWLClass entities). It does not attempt to reduce object property hierarchies or
- * equivalent-classes cycles - if you need that too, it's a straightforward extension of the
+ * OWLClass entities). SubClassOf edges between equivalent classes are kept. It does not
+ * attempt to reduce object property hierarchies or equivalent-classes cycles - if you need that too, it's a straightforward extension of the
  * same pattern (ask the reasoner for the direct hierarchy and drop asserted edges that
  * aren't part of it).
  */
@@ -48,11 +48,14 @@ public final class ReduceOperation {
       int checked = 0;
 
       for (OWLClass c : ontology.getClassesInSignature(Imports.INCLUDED)) {
-        // Direct named superclasses per the reasoner.
+        // Direct named superclasses per the reasoner, plus c's equivalent classes: an edge
+        // inside an equivalence (A ⊑ B with B ⊑ A) is never a direct superclass, but removing
+        // it would lose the equivalence.
         Set<OWLClass> directSuperClasses = new HashSet<>();
         for (Node<OWLClass> node : reasoner.getSuperClasses(c, true)) {
           directSuperClasses.addAll(node.getEntities());
         }
+        directSuperClasses.addAll(reasoner.getEquivalentClasses(c).getEntities());
 
         for (OWLSubClassOfAxiom axiom : ontology.getSubClassAxiomsForSubClass(c)) {
           checked++;

@@ -352,4 +352,51 @@ class ReasonOperationTest {
     assertFalse(output.containsAxiom(df.getOWLDisjointClassesAxiom(b, c)),
         "B disjoint C is asserted in the input and should be dropped as a duplicate");
   }
+
+  // --- exclude-duplicate-axioms with annotated asserted axioms ------------------------------
+
+  @Test
+  void excludeDuplicates_ignoresAnnotationsOnTheAssertedAxiom() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = cls(df, "A");
+    OWLClass b = cls(df, "B");
+    // An axiom annotation (e.g. oboInOwl:source) makes the asserted axiom unequal to the
+    // plain A ⊑ B the reasoner infers.
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, b, java.util.Set.of(
+        df.getOWLAnnotation(df.getRDFSComment(), df.getOWLLiteral("source: curated")))));
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(
+        input, REASONER_FACTORY, optionsWith("exclude-duplicate-axioms", "true"));
+
+    assertFalse(output.containsAxiom(df.getOWLSubClassOfAxiom(a, b)),
+        "asserted A ⊑ B must count as a duplicate despite its annotation");
+  }
+
+  // --- include-indirect with an unsatisfiable class -----------------------------------------
+
+  @Test
+  void includeIndirect_unsatisfiableClass_yieldsOnlySubClassOfNothing() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = cls(df, "A");
+    OWLClass b = cls(df, "B");
+    OWLClass c = cls(df, "C");
+    OWLClass d = cls(df, "D");
+    manager.addAxiom(input, df.getOWLDisjointClassesAxiom(a, b));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(c, a));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(c, b)); // C is unsatisfiable
+    manager.addAxiom(input, df.getOWLDeclarationAxiom(d));    // unrelated class
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(
+        input, REASONER_FACTORY, optionsWith("include-indirect", "true"));
+
+    assertTrue(output.containsAxiom(df.getOWLSubClassOfAxiom(c, df.getOWLNothing())));
+    assertFalse(output.containsAxiom(df.getOWLSubClassOfAxiom(c, d)),
+        "an unsatisfiable class must not be listed under every other class");
+  }
 }

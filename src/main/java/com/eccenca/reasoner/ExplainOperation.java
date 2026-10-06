@@ -32,6 +32,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Compute explanations (justifications) for entailments, using the OWL Explanation library -
@@ -323,6 +325,8 @@ public final class ExplainOperation {
     private final Map<String, String> linkByToken = new LinkedHashMap<>();
     private int counter = 0;
 
+    private static final Pattern TOKEN = Pattern.compile("ENT\\d+END");
+
     LinkingShortFormProvider(ShortFormProvider labels) {
       this.labels = labels;
     }
@@ -339,11 +343,9 @@ public final class ExplainOperation {
     }
 
     String substitute(String rendered) {
-      String out = rendered;
-      for (Map.Entry<String, String> e : linkByToken.entrySet()) {
-        out = out.replace(e.getKey(), e.getValue());
-      }
-      return out;
+      // One pass over the rendered text, instead of one replace() per token ever issued.
+      return TOKEN.matcher(rendered).replaceAll(m ->
+          Matcher.quoteReplacement(linkByToken.getOrDefault(m.group(), m.group())));
     }
 
     @Override
@@ -357,9 +359,11 @@ public final class ExplainOperation {
       OWLReasonerFactory reasonerFactory) {
     OWLReasoner reasoner = reasonerFactory.createReasoner(ontology);
     try {
+      // On an inconsistent ontology getUnsatisfiableClasses() throws, and every class would be
+      // unsatisfiable anyway - point the caller at the mode that explains this instead.
       if (!reasoner.isConsistent()) {
-        logger.warn("Ontology is inconsistent - every class is unsatisfiable. "
-            + "Consider '-M inconsistency' to explain the inconsistency itself.");
+        throw new IllegalArgumentException("Ontology is inconsistent, so every class is "
+            + "unsatisfiable. Use '-M inconsistency' to explain the inconsistency itself.");
       }
       Node<OWLClass> bottom = reasoner.getUnsatisfiableClasses();
       List<OWLClass> result = new ArrayList<>();
@@ -421,7 +425,7 @@ public final class ExplainOperation {
     parser.setDefaultOntology(ontology);
     OWLEntityChecker checker = new ShortFormEntityChecker(
         new BidirectionalShortFormProviderAdapter(
-            ontology.getOWLOntologyManager(), Collections.singleton(ontology), sfp));
+            ontology.getOWLOntologyManager(), ontology.getImportsClosure(), sfp));
     parser.setOWLEntityChecker(checker);
     parser.setStringToParse(expression);
     try {
