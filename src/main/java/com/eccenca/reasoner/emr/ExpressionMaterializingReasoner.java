@@ -78,6 +78,8 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase implements 
 	private final OWLDataFactory dataFactory;
 	private final OWLOntology rootOntology;
 	private final OWLOntology expandedOntology;
+	/** The root ontology's ID before this reasoner gave an anonymous root an IRI, else null. */
+	private OWLOntologyID originalRootId;
 	final OWLOntologyManager manager;
 	final Set<OWLObjectProperty> cachedProperties;
 	private final Map<OWLClass,OWLObjectSomeValuesFrom> cxMap;
@@ -95,10 +97,10 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase implements 
 			dataFactory = manager.getOWLDataFactory();
 			expandedOntology = createExpandedOntologyStub(rootOntology);
 			if (BufferingMode.NON_BUFFERING == bufferingMode) {
-				wrappedReasoner = reasonerFactory.createReasoner(expandedOntology, configuration);	
+				wrappedReasoner = reasonerFactory.createNonBufferingReasoner(expandedOntology, configuration);
 			}
 			else {
-				wrappedReasoner = reasonerFactory.createNonBufferingReasoner(expandedOntology, configuration);
+				wrappedReasoner = reasonerFactory.createReasoner(expandedOntology, configuration);
 			}
 			
 			
@@ -121,19 +123,16 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase implements 
 		OWLOntology expandedOntology = manager.createOntology(IRI.generateDocumentIRI());
 		IRI rootOntologyIRI;
 		OWLOntologyID rootId = rootOntology.getOntologyID();
-		if (rootId == null) {
-			rootOntologyIRI = IRI.generateDocumentIRI();
-			manager.applyChange(new SetOntologyID(rootOntology, rootOntologyIRI));
+		Optional<IRI> optional = rootId.getOntologyIRI();
+		if (optional.isPresent()) {
+			rootOntologyIRI = optional.get();
 		}
 		else {
-			Optional<IRI> optional = rootId.getOntologyIRI();
-			if (optional.isPresent() == false) {
-				rootOntologyIRI = IRI.generateDocumentIRI();
-				manager.applyChange(new SetOntologyID(rootOntology, rootOntologyIRI));
-			}
-			else {
-				rootOntologyIRI = optional.get();
-			}
+			// The expanded ontology imports the root by IRI, so an anonymous root needs one for
+			// now. dispose() gives the root its original (anonymous) ID back.
+			originalRootId = rootId;
+			rootOntologyIRI = IRI.generateDocumentIRI();
+			manager.applyChange(new SetOntologyID(rootOntology, rootOntologyIRI));
 		}
 		AddImport ai = new AddImport(expandedOntology, 
 				dataFactory.getOWLImportsDeclaration(rootOntologyIRI));
@@ -566,8 +565,18 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase implements 
 		return wrappedReasoner.getIndividualNodeSetPolicy();
 	}
 
+	/**
+	 * Disposes the wrapped reasoner and undoes this reasoner's changes to the manager: the
+	 * helper ontology is removed and an anonymous root ontology gets its original ID back.
+	 */
 	public void dispose() {
 		wrappedReasoner.dispose();
+		super.dispose();
+		manager.removeOntology(expandedOntology);
+		if (originalRootId != null) {
+			manager.applyChange(new SetOntologyID(rootOntology, originalRootId));
+			originalRootId = null;
+		}
 	}
 
 	@Override

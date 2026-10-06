@@ -4,18 +4,22 @@ import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLOntologyIRIMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xml.sax.Attributes;
-import org.xml.sax.SAXException;
-import org.xml.sax.helpers.DefaultHandler;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 
-import javax.xml.parsers.SAXParser;
-import javax.xml.parsers.SAXParserFactory;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
+import java.io.IOException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * A simple IRI mapper that reads catalog-v001.xml files.
+ * A simple IRI mapper for catalog-v001.xml files: each {@code <uri name="ontology IRI"
+ * uri="file"/>} entry maps that exact ontology IRI to the file, resolved relative to the
+ * catalog's own directory. IRIs without an entry are not mapped.
  */
 public class CatalogXmlIRIMapper implements OWLOntologyIRIMapper {
 
@@ -23,44 +27,67 @@ public class CatalogXmlIRIMapper implements OWLOntologyIRIMapper {
 
     private final Map<IRI, IRI> iriMap = new HashMap<>();
 
-    public CatalogXmlIRIMapper(File catalogFile) {
-        parseCatalog(catalogFile);
+    public CatalogXmlIRIMapper(File catalogFile) throws IOException {
+        this(parseEntries(catalogFile));
     }
 
-    private void parseCatalog(File catalogFile) {
-        try {
-            SAXParserFactory factory = SAXParserFactory.newInstance();
-            SAXParser saxParser = factory.newSAXParser();
-            saxParser.parse(catalogFile, new DefaultHandler() {
-                @Override
-                public void startElement(String uri, String localName, String qName,
-                        Attributes attributes) throws SAXException {
-                    if ("uri".equals(qName)) {
-                        String name = attributes.getValue("name");
-                        String uriValue = attributes.getValue("uri");
-                        if (name != null && uriValue != null) {
-                            iriMap.put(IRI.create(name), IRI.create(uriValue));
-                        }
-                    }
-                }
-            });
-        } catch (Exception e) {
-            logger.warn("Failed to parse catalog file: " + catalogFile, e);
+    /**
+     * @param entries ontology IRI -> local file, as returned by {@link #parseEntries(File)}
+     */
+    public CatalogXmlIRIMapper(Map<String, File> entries) {
+        for (Map.Entry<String, File> e : entries.entrySet()) {
+            iriMap.put(IRI.create(e.getKey()), IRI.create(e.getValue()));
         }
+    }
+
+    /**
+     * Parse a simple OASIS XML catalog (as produced by the Python plugin side) into a map of
+     * ontology IRI -> local file, in catalog order. Relative file paths are resolved against the
+     * catalog's directory. DOCTYPE declarations are rejected, so a catalog cannot pull in
+     * external entities.
+     */
+    public static Map<String, File> parseEntries(File catalogFile) throws IOException {
+        Map<String, File> entries = new LinkedHashMap<>();
+        try {
+            DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+            dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            dbf.setXIncludeAware(false);
+            dbf.setExpandEntityReferences(false);
+            DocumentBuilder builder = dbf.newDocumentBuilder();
+            Document doc = builder.parse(catalogFile);
+
+            NodeList uriNodes = doc.getElementsByTagName("uri");
+            File baseDir = catalogFile.getAbsoluteFile().getParentFile();
+
+            for (int i = 0; i < uriNodes.getLength(); i++) {
+                Element el = (Element) uriNodes.item(i);
+                String iri = el.getAttribute("name");
+                String path = el.getAttribute("uri");
+                if (iri.isEmpty() || path.isEmpty()) {
+                    continue;
+                }
+                entries.put(iri, resolve(baseDir, path));
+            }
+        } catch (Exception e) {
+            throw new IOException("Failed to parse catalog: " + catalogFile, e);
+        }
+        return entries;
+    }
+
+    private static File resolve(File baseDir, String path) {
+        if (path.startsWith("file:")) {
+            return new File(java.net.URI.create(path));
+        }
+        File file = new File(path);
+        return file.isAbsolute() ? file : new File(baseDir, path);
     }
 
     @Override
     public IRI getDocumentIRI(IRI ontologyIRI) {
         IRI documentIRI = iriMap.get(ontologyIRI);
         if (documentIRI != null) {
-            logger.debug("Mapping " + ontologyIRI + " to " + documentIRI);
-            return documentIRI;
+            logger.debug("Mapping {} to {}", ontologyIRI, documentIRI);
         }
-        return iriMap.entrySet().stream()
-                .filter(entry -> ontologyIRI.toString().startsWith(entry.getKey().toString()))
-                .map(entry -> IRI.create(ontologyIRI.toString()
-                        .replace(entry.getKey().toString(), entry.getValue().toString())))
-                .findFirst()
-                .orElse(null);
+        return documentIRI;
     }
 }

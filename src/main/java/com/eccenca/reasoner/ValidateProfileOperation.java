@@ -70,16 +70,25 @@ public final class ValidateProfileOperation {
     return valid;
   }
 
-  private static Profiles resolve(String profileName) {
+  /**
+   * The canonical spelling (Full, DL, EL, QL, RL) of a case-insensitive profile name.
+   *
+   * @throws IllegalArgumentException for an unknown profile name
+   */
+  public static String canonicalName(String profileName) {
     if (profileName == null) {
       throw new IllegalArgumentException("Profile name is required");
     }
-    for (Map.Entry<String, Profiles> entry : PROFILES.entrySet()) {
-      if (entry.getKey().equalsIgnoreCase(profileName.trim())) {
-        return entry.getValue();
+    for (String name : PROFILES.keySet()) {
+      if (name.equalsIgnoreCase(profileName.trim())) {
+        return name;
       }
     }
     throw new IllegalArgumentException("Unknown profile: " + profileName
         + " (expected one of: Full, DL, EL, QL, RL)");
+  }
+
+  private static Profiles resolve(String profileName) {
+    return PROFILES.get(canonicalName(profileName));
   }
 }

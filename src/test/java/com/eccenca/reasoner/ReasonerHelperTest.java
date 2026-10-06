@@ -9,6 +9,7 @@ import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLAxiom;
 import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.model.OWLDataProperty;
 import org.semanticweb.owlapi.model.OWLNamedIndividual;
 import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLOntology;
@@ -130,12 +131,6 @@ class ReasonerHelperTest {
     assertInstanceOf(InferredEquivalentDataPropertiesAxiomGenerator.class, gens.get(0));
   }
 
-  @Test
-  void subdataproperty_resolvesToBuiltinGenerator() {
-    List<InferredAxiomGenerator<? extends org.semanticweb.owlapi.model.OWLAxiom>> gens =
-        ReasonerHelper.getInferredAxiomGenerators(List.of("subdataproperty"), true);
-    assertInstanceOf(InferredSubDataPropertyAxiomGenerator.class, gens.get(0));
-  }
 
   @Test
   void propertyassertion_resolvesToBuiltinGenerator() {
@@ -188,6 +183,20 @@ class ReasonerHelperTest {
     List<InferredAxiomGenerator<? extends org.semanticweb.owlapi.model.OWLAxiom>> gens =
         ReasonerHelper.getInferredAxiomGenerators(List.of("subobjectproperty"), true);
     assertInstanceOf(InferredSubObjectPropertyAxiomGenerator.class, gens.get(0));
+  }
+
+  @Test
+  void subdataproperty_direct_returnsBuiltinGenerator() {
+    List<InferredAxiomGenerator<? extends org.semanticweb.owlapi.model.OWLAxiom>> gens =
+        ReasonerHelper.getInferredAxiomGenerators(List.of("subdataproperty"), true);
+    assertInstanceOf(InferredSubDataPropertyAxiomGenerator.class, gens.get(0));
+  }
+
+  @Test
+  void subdataproperty_indirect_returnsIncludingIndirectGenerator() {
+    List<InferredAxiomGenerator<? extends org.semanticweb.owlapi.model.OWLAxiom>> gens =
+        ReasonerHelper.getInferredAxiomGenerators(List.of("subdataproperty"), false);
+    assertEquals("Sub data properties (including indirect)", gens.get(0).getLabel());
   }
 
   @Test
@@ -369,6 +378,25 @@ class ReasonerHelperTest {
   }
 
   // --- subobjectproperty: direct vs including-indirect -----------------------------------------
+
+  @Test
+  void subdataproperty_includingIndirect_emitsTheTransitivePropertyEdge() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLDataProperty p = df.getOWLDataProperty(IRI.create(NS + "p"));
+    OWLDataProperty q = df.getOWLDataProperty(IRI.create(NS + "q"));
+    OWLDataProperty r = df.getOWLDataProperty(IRI.create(NS + "r"));
+    manager.addAxiom(onto, df.getOWLSubDataPropertyOfAxiom(p, q));
+    manager.addAxiom(onto, df.getOWLSubDataPropertyOfAxiom(q, r));
+
+    Set<? extends OWLAxiom> direct = generate("subdataproperty", true, onto, HERMIT);
+    assertFalse(direct.contains(df.getOWLSubDataPropertyOfAxiom(p, r)));
+    Set<? extends OWLAxiom> indirect = generate("subdataproperty", false, onto, HERMIT);
+    assertTrue(indirect.contains(df.getOWLSubDataPropertyOfAxiom(p, r)),
+        "p subPropertyOf r is implied via q and must be surfaced when indirect edges are wanted");
+  }
 
   @Test
   void subobjectproperty_includingIndirect_emitsTheTransitivePropertyEdge() throws Exception {

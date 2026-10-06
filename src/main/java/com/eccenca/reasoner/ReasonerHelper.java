@@ -54,7 +54,8 @@ public class ReasonerHelper {
             case "equivalentdataproperties":
                 return new InferredEquivalentDataPropertiesAxiomGenerator();
             case "subdataproperty":
-                return new InferredSubDataPropertyAxiomGenerator();
+                return direct ? new InferredSubDataPropertyAxiomGenerator()
+                        : new InferredSubDataPropertyAxiomGeneratorIncludingIndirect();
             case "classassertion":
                 return direct ? new InferredClassAssertionAxiomGeneratorDirect()
                         : new InferredClassAssertionAxiomGenerator();
@@ -113,6 +114,12 @@ public class ReasonerHelper {
             if (entity.isOWLNothing()) {
                 return;
             }
+            // An unsatisfiable class is a subclass of every class; emit C ⊑ owl:Nothing instead
+            // of one axiom per class in the ontology (as OWLAPI's direct generator does).
+            if (!reasoner.isSatisfiable(entity)) {
+                toReturn.add(df.getOWLSubClassOfAxiom(entity, df.getOWLNothing()));
+                return;
+            }
             for (OWLClass superClass : reasoner.getSuperClasses(entity, false).getFlattened()) {
                 if (!entity.equals(superClass)) {
                     toReturn.add(df.getOWLSubClassOfAxiom(entity, superClass));
@@ -152,6 +159,29 @@ public class ReasonerHelper {
         @Override
         public String getLabel() {
             return "Sub object properties (including indirect)";
+        }
+    }
+
+    /**
+     * Sub-data-property generator including indirect (transitive) super-properties - the data
+     * property counterpart of the object property generator above. OWLAPI's built-in
+     * InferredSubDataPropertyAxiomGenerator only emits direct super-properties.
+     */
+    private static class InferredSubDataPropertyAxiomGeneratorIncludingIndirect
+            extends InferredDataPropertyAxiomGenerator<OWLSubDataPropertyOfAxiom> {
+        @Override
+        protected void addAxioms(OWLDataProperty entity, OWLReasoner reasoner, OWLDataFactory dataFactory,
+                Set<OWLSubDataPropertyOfAxiom> result) {
+            reasoner.getSuperDataProperties(entity, false).entities().forEach(superProperty -> {
+                if (!entity.equals(superProperty)) {
+                    result.add(dataFactory.getOWLSubDataPropertyOfAxiom(entity, superProperty));
+                }
+            });
+        }
+
+        @Override
+        public String getLabel() {
+            return "Sub data properties (including indirect)";
         }
     }
 

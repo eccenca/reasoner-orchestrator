@@ -28,7 +28,8 @@ import java.util.List;
  * directly as the list of valid profiles. Exit code is 0 whenever validation ran, regardless of
  * the result; a genuine failure (bad input, unknown profile) exits non-zero with an exception.
  *
- * No CLI framework/dependency is used - arguments are parsed by hand below.
+ * No CLI framework/dependency is used - arguments are parsed by hand below. Unknown
+ * arguments are rejected.
  */
 public final class ValidateProfileCommand {
 
@@ -56,7 +57,7 @@ public final class ValidateProfileCommand {
           profile = Args.requireValue(args, ++i, arg);
           break;
         default:
-          logger.warn("Ignoring unrecognized argument: {}", arg);
+          throw Args.unknownArgument(arg);
       }
     }
 
@@ -68,6 +69,8 @@ public final class ValidateProfileCommand {
     OWLOntology ontology = IOHelper.loadOntology(inputPath, catalogPath);
 
     if (profile != null) {
+      // Print the canonical spelling ("EL", not whatever case was typed) per the contract above.
+      profile = ValidateProfileOperation.canonicalName(profile);
       OWLProfileReport report = ValidateProfileOperation.check(ontology, profile);
       if (report.isInProfile()) {
         logger.info("Ontology is in the OWL 2 {} profile.", profile);

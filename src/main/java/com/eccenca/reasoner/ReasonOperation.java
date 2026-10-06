@@ -3,6 +3,7 @@ package com.eccenca.reasoner;
 import com.eccenca.reasoner.util.OptionsHelper;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.*;
+import org.semanticweb.owlapi.model.parameters.AxiomAnnotations;
 import org.semanticweb.owlapi.model.parameters.Imports;
 import org.semanticweb.owlapi.reasoner.*;
 import org.semanticweb.owlapi.util.InferredAxiomGenerator;
@@ -146,46 +147,53 @@ public class ReasonOperation {
     boolean excludeTautologies = !tautologiesOption.equalsIgnoreCase("false");
     boolean structural = tautologiesOption.equalsIgnoreCase("structural");
 
+    // Only the HermiT-based mode needs a checker; "structural" is a purely syntactic test.
     OWLReasoner tautologyChecker = null;
-    try {
-      tautologyChecker = getTautologyChecker(structural);
-    } catch (OWLOntologyCreationException e) {
-      logger.warn("Could not create tautology checker, skipping tautology filtering", e);
+    if (excludeTautologies && !structural) {
+      try {
+        tautologyChecker = getTautologyChecker();
+      } catch (OWLOntologyCreationException e) {
+        logger.warn("Could not create tautology checker, skipping tautology filtering", e);
+      }
     }
 
     boolean excludeDuplicates = OptionsHelper.optionIsTrue(options, "exclude-duplicate-axioms");
     boolean excludeOwlThing = OptionsHelper.optionIsTrue(options, "exclude-owl-thing");
     boolean excludeExternalEntities = OptionsHelper.optionIsTrue(options, "exclude-external-entities");
 
-    Set<OWLAxiom> existingAxioms = inputOntology.getAxioms(Imports.INCLUDED);
     Set<OWLEntity> inputSignature = inputOntology.getSignature(Imports.INCLUDED);
 
-    for (OWLAxiom axiom : scratch.getAxioms()) {
-      if (excludeDuplicates && existingAxioms.contains(axiom)) {
-        logger.debug("Skipping duplicate axiom: {}", axiom);
-        continue;
+    try {
+      for (OWLAxiom axiom : scratch.getAxioms()) {
+        // Axiom equality includes annotations, so an asserted axiom carrying annotations would
+        // never equal its plain inferred twin - compare with annotations ignored instead.
+        if (excludeDuplicates && inputOntology.containsAxiom(
+            axiom, Imports.INCLUDED, AxiomAnnotations.IGNORE_AXIOM_ANNOTATIONS)) {
+          logger.debug("Skipping duplicate axiom: {}", axiom);
+          continue;
+        }
+
+        if (excludeOwlThing && axiom.containsEntityInSignature(dataFactory.getOWLThing())) {
+          logger.debug("Skipping axiom with owl:Thing: {}", axiom);
+          continue;
+        }
+
+        if (excludeExternalEntities && !inputSignature.containsAll(axiom.getSignature())) {
+          logger.debug("Skipping axiom referencing entities external to the input ontology: {}", axiom);
+          continue;
+        }
+
+        if (excludeTautologies && isTautological(axiom, tautologyChecker, structural)) {
+          logger.debug("Skipping tautology: {}", axiom);
+          continue;
+        }
+
+        newManager.addAxiom(newOntology, axiom);
       }
-
-      if (excludeOwlThing && axiom.containsEntityInSignature(dataFactory.getOWLThing())) {
-        logger.debug("Skipping axiom with owl:Thing: {}", axiom);
-        continue;
+    } finally {
+      if (tautologyChecker != null) {
+        tautologyChecker.dispose();
       }
-
-      if (excludeExternalEntities && !inputSignature.containsAll(axiom.getSignature())) {
-        logger.debug("Skipping axiom referencing entities external to the input ontology: {}", axiom);
-        continue;
-      }
-
-      if (excludeTautologies && isTautological(axiom, tautologyChecker, structural)) {
-        logger.debug("Skipping tautology: {}", axiom);
-        continue;
-      }
-
-      newManager.addAxiom(newOntology, axiom);
-    }
-
-    if (tautologyChecker != null) {
-      tautologyChecker.dispose();
     }
   }
 
@@ -207,13 +215,9 @@ public class ReasonOperation {
     }
 }
 
-  private static OWLReasoner getTautologyChecker(boolean structural)
-      throws OWLOntologyCreationException {
-    if (!structural) {
-      OWLOntology empty = OWLManager.createOWLOntologyManager().createOntology();
-      return new org.semanticweb.HermiT.ReasonerFactory().createReasoner(empty);
-    }
-    return null;
+  private static OWLReasoner getTautologyChecker() throws OWLOntologyCreationException {
+    OWLOntology empty = OWLManager.createOWLOntologyManager().createOntology();
+    return new org.semanticweb.HermiT.ReasonerFactory().createReasoner(empty);
   }
 
   private static boolean isTautological(OWLAxiom axiom, OWLReasoner tautologyChecker,

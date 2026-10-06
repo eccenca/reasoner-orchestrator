@@ -8,12 +8,13 @@ import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The "reason" sub-command:
  *
  *   java -jar eccenca-reasoner.jar reason --input in.owl --reasoner hermit
- *       --axiom-generators "subclass equivalentclass" --include-indirect true
+ *       --axiom-generators subclass equivalentclass --include-indirect true
  *       --exclude-duplicate-axioms true --exclude-owl-thing true --exclude-tautologies all
  *       --exclude-external-entities true --catalog catalog-v001.xml --output out.owl [--reduce]
  *
@@ -29,7 +30,8 @@ import java.util.Map;
  * Use --reduce-reasoner to reduce with a different reasoner than the one used for --reason;
  * otherwise the same --reasoner is reused for the reduce step.
  *
- * No CLI framework/dependency is used - arguments are parsed by hand below.
+ * No CLI framework/dependency is used - arguments are parsed by hand below. Unknown
+ * arguments and invalid values are rejected.
  */
 public final class ReasonCommand {
 
@@ -37,8 +39,12 @@ public final class ReasonCommand {
 
   private ReasonCommand() {}
 
-  public static void run(String[] args) throws Exception {
-    String inputPath = null;
+  /** Allowed values of --exclude-tautologies ("all" is a synonym for "true"). */
+  private static final Set<String> TAUTOLOGY_MODES = Set.of("false", "true", "all", "structural");
+
+  /** The parsed command line, with every option's default filled in. */
+  static final class Options {
+    String inputPath;
     String reasonerName = "elk";
     String axiomGenerators = "subclass";
     boolean includeIndirect = false;
@@ -46,10 +52,23 @@ public final class ReasonCommand {
     boolean excludeOwlThing = true;
     String excludeTautologies = "false";
     boolean excludeExternalEntities = false;
-    String catalogPath = null;
-    String outputPath = null;
+    String catalogPath;
+    String outputPath;
     boolean reduce = false;
-    String reduceReasonerName = null;
+    String reduceReasonerName;
+
+    /** The reasoner the reduce step uses: --reduce-reasoner if given, else --reasoner. */
+    String effectiveReduceReasonerName() {
+      return reduceReasonerName != null ? reduceReasonerName : reasonerName;
+    }
+  }
+
+  public static void run(String[] args) throws Exception {
+    run(parse(args));
+  }
+
+  static Options parse(String[] args) {
+    Options o = new Options();
 
     for (int i = 0; i < args.length; i++) {
       String arg = args[i];
@@ -60,93 +79,105 @@ public final class ReasonCommand {
           break;
         case "--input":
         case "-i":
-          inputPath = Args.requireValue(args, ++i, arg);
+          o.inputPath = Args.requireValue(args, ++i, arg);
           break;
         case "--reasoner":
         case "-r":
-          reasonerName = Args.requireValue(args, ++i, arg);
+          o.reasonerName = Args.requireValue(args, ++i, arg);
           break;
         case "--reduce-reasoner":
-          reduceReasonerName = Args.requireValue(args, ++i, arg);
+          o.reduceReasonerName = Args.requireValue(args, ++i, arg);
           break;
         case "--axiom-generators":
-        case "-A":
-          axiomGenerators = Args.requireValue(args, ++i, arg);
+        case "-A": {
+          // Multi-valued: "-A subclass classassertion" and "-A 'subclass classassertion'"
+          // are equivalent.
+          int last = Args.lastValueIndex(args, i, arg);
+          o.axiomGenerators = Args.joinValues(args, i, last);
+          i = last;
           break;
+        }
         case "--include-indirect":
-          includeIndirect = Args.readBooleanFlag(args, i);
+          o.includeIndirect = Args.readBooleanFlag(args, i);
           i = Args.maybeConsumeBooleanValue(args, i);
           break;
         case "--exclude-duplicate-axioms":
-          excludeDuplicateAxioms = Args.readBooleanFlag(args, i);
+          o.excludeDuplicateAxioms = Args.readBooleanFlag(args, i);
           i = Args.maybeConsumeBooleanValue(args, i);
           break;
         case "--exclude-owl-thing":
-          excludeOwlThing = Args.readBooleanFlag(args, i);
+          o.excludeOwlThing = Args.readBooleanFlag(args, i);
           i = Args.maybeConsumeBooleanValue(args, i);
           break;
         case "--exclude-tautologies":
           // Not a plain boolean: "false" | "true" (hermit-based) | "structural" | "all"
-          excludeTautologies = Args.requireValue(args, ++i, arg);
+          o.excludeTautologies = Args.requireValue(args, ++i, arg).toLowerCase();
+          if (!TAUTOLOGY_MODES.contains(o.excludeTautologies)) {
+            throw new IllegalArgumentException("Invalid value for --exclude-tautologies: \""
+                + args[i] + "\" (expected one of: false, true, all, structural)");
+          }
           break;
         case "--exclude-external-entities":
-          excludeExternalEntities = Args.readBooleanFlag(args, i);
+          o.excludeExternalEntities = Args.readBooleanFlag(args, i);
           i = Args.maybeConsumeBooleanValue(args, i);
           break;
         case "--catalog":
-          catalogPath = Args.requireValue(args, ++i, arg);
+          o.catalogPath = Args.requireValue(args, ++i, arg);
           break;
         case "--output":
         case "-o":
-          outputPath = Args.requireValue(args, ++i, arg);
+          o.outputPath = Args.requireValue(args, ++i, arg);
           break;
         case "--reduce":
-          reduce = Args.readBooleanFlag(args, i);
+          o.reduce = Args.readBooleanFlag(args, i);
           i = Args.maybeConsumeBooleanValue(args, i);
           break;
         default:
-          logger.warn("Ignoring unrecognized argument: {}", arg);
+          throw Args.unknownArgument(arg);
       }
     }
 
-    if (inputPath == null) {
+    if (o.inputPath == null) {
       throw new IllegalArgumentException("--input is required");
     }
-    if (outputPath == null) {
+    if (o.outputPath == null) {
       throw new IllegalArgumentException("--output is required");
     }
 
     // "all" is a synonym for "true" for --exclude-tautologies, kept for robot-CLI muscle memory
-    if ("all".equalsIgnoreCase(excludeTautologies)) {
-      excludeTautologies = "true";
+    if ("all".equals(o.excludeTautologies)) {
+      o.excludeTautologies = "true";
     }
+    return o;
+  }
 
-    logger.info("Loading ontology from {}", inputPath);
-    OWLOntology inputOntology = IOHelper.loadOntology(inputPath, catalogPath);
+  static void run(Options o) throws Exception {
+    logger.info("Loading ontology from {}", o.inputPath);
+    OWLOntology inputOntology = IOHelper.loadOntology(o.inputPath, o.catalogPath);
 
-    OWLReasonerFactory reasonerFactory = ReasonerFactoryHelper.getReasonerFactory(reasonerName);
+    OWLReasonerFactory reasonerFactory = ReasonerFactoryHelper.getReasonerFactory(o.reasonerName);
 
     Map<String, String> options = new HashMap<>();
-    options.put("axiom-generators", axiomGenerators);
-    options.put("include-indirect", Boolean.toString(includeIndirect));
-    options.put("exclude-duplicate-axioms", Boolean.toString(excludeDuplicateAxioms));
-    options.put("exclude-owl-thing", Boolean.toString(excludeOwlThing));
-    options.put("exclude-tautologies", excludeTautologies);
-    options.put("exclude-external-entities", Boolean.toString(excludeExternalEntities));
+    options.put("axiom-generators", o.axiomGenerators);
+    options.put("include-indirect", Boolean.toString(o.includeIndirect));
+    options.put("exclude-duplicate-axioms", Boolean.toString(o.excludeDuplicateAxioms));
+    options.put("exclude-owl-thing", Boolean.toString(o.excludeOwlThing));
+    options.put("exclude-tautologies", o.excludeTautologies);
+    options.put("exclude-external-entities", Boolean.toString(o.excludeExternalEntities));
 
-    logger.info("Reasoning with reasoner: {}", reasonerName);
+    logger.info("Reasoning with reasoner: {}", o.reasonerName);
     OWLOntology outputOntology =
         ReasonOperation.reasonCreateNewOntology(inputOntology, reasonerFactory, options);
 
-    if (reduce) {
-      String actualReduceReasoner = reduceReasonerName != null ? reduceReasonerName : reasonerName;
-      logger.info("Reducing with reasoner: {}", actualReduceReasoner);
-      OWLReasonerFactory reduceFactory = ReasonerFactoryHelper.getReasonerFactory(actualReduceReasoner);
+    if (o.reduce) {
+      String reduceReasoner = o.effectiveReduceReasonerName();
+      logger.info("Reducing with reasoner: {}", reduceReasoner);
+      OWLReasonerFactory reduceFactory = ReasonerFactoryHelper.getReasonerFactory(reduceReasoner);
       ReduceOperation.reduce(outputOntology, reduceFactory);
     }
 
-    logger.info("Saving output to {}", outputPath);
-    IOHelper.saveOntology(outputOntology, outputPath);
+    logger.info("Saving output to {}", o.outputPath);
+    IOHelper.saveOntology(outputOntology, o.outputPath);
 
     logger.info("Done.");
   }
