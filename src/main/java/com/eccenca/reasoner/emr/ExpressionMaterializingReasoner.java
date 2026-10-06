@@ -304,7 +304,11 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase implements 
 	}
 
 	public void flush() {
-		wrappedReasoner.flush();
+		// In non-buffering mode OWLReasonerBase calls flush() on every ontology change, including
+		// the ones the constructor itself makes before the wrapped reasoner exists.
+		if (wrappedReasoner != null) {
+			wrappedReasoner.flush();
+		}
 	}
 
 	public List<OWLOntologyChange> getPendingChanges() {
