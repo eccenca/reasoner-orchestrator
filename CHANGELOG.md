@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
+- The `objectpropertycharacteristic` generator never inferred transitivity: OWLAPI's generator only checks it for simple properties, and a transitive property is never simple.
 - `--exclude-duplicate-axioms` missed asserted axioms that carry annotations, so they were written out as new inferences.
 - `--include-indirect` wrote an unsatisfiable class as a subclass of every class; it now writes `C SubClassOf owl:Nothing`.
 - `--reduce` removed both `SubClassOf` axioms between equivalent classes.

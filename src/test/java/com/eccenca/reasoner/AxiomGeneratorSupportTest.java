@@ -172,6 +172,13 @@ class AxiomGeneratorSupportTest {
           """,
           df -> df.getOWLFunctionalObjectPropertyAxiom(op(df, "enrolledIn")),
           AxiomType.FUNCTIONAL_OBJECT_PROPERTY, HERMIT_JFACT),
+      // OWLAPI's own generator never infers transitivity (it only checks simple properties).
+      new Example("ObjectPropertyCharacteristic (transitive)", "ObjectPropertyCharacteristic", """
+          ObjectProperty: partOf Characteristics: Transitive
+          ObjectProperty: componentOf EquivalentTo: partOf
+          """,
+          df -> df.getOWLTransitiveObjectPropertyAxiom(op(df, "componentOf")),
+          AxiomType.TRANSITIVE_OBJECT_PROPERTY, HERMIT_JFACT),
       new Example("SubObjectProperty", "SubObjectProperty", """
           ObjectProperty: memberOf
           ObjectProperty: studentOf SubPropertyOf: memberOf

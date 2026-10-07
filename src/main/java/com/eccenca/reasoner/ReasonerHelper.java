@@ -66,7 +66,7 @@ public class ReasonerHelper {
             case "inverseobjectproperties":
                 return new InferredInverseObjectPropertiesAxiomGenerator();
             case "objectpropertycharacteristic":
-                return new InferredObjectPropertyCharacteristicAxiomGenerator();
+                return new InferredObjectPropertyCharacteristicAxiomGeneratorWithTransitivity();
             case "objectpropertyrange":
                 return new InferredObjectPropertyRangeAxiomGenerator();
             case "objectpropertydomain":
@@ -76,6 +76,27 @@ public class ReasonerHelper {
                         : new InferredSubObjectPropertyAxiomGeneratorIncludingIndirect();
             default:
                 throw new IllegalArgumentException("Unknown axiom generator: " + axGenerator);
+        }
+    }
+
+    /**
+     * Object property characteristic generator that also infers transitivity.
+     *
+     * OWLAPI's InferredObjectPropertyCharacteristicAxiomGenerator only checks transitivity for
+     * simple properties - the check sits inside its "if (simple(property))" block, together with
+     * the characteristics that OWL 2 DL restricts to simple properties (functional, inverse
+     * functional, asymmetric, irreflexive). But a property that is transitive (or equivalent to a
+     * transitive one) is non-simple by definition, so transitivity was never inferred. This runs
+     * OWLAPI's own transitivity check for every property in addition.
+     */
+    private static class InferredObjectPropertyCharacteristicAxiomGeneratorWithTransitivity
+            extends InferredObjectPropertyCharacteristicAxiomGenerator {
+        @Override
+        protected void addAxioms(OWLObjectProperty entity, OWLReasoner reasoner,
+                OWLDataFactory df, Set<OWLObjectPropertyCharacteristicAxiom> result,
+                Set<OWLObjectPropertyExpression> nonSimpleProperties) {
+            super.addAxioms(entity, reasoner, df, result, nonSimpleProperties);
+            addTransitiveAxiomIfEntailed(entity, reasoner, df, result);
         }
     }
 
