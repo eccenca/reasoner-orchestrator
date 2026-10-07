@@ -68,7 +68,7 @@ java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <m
 - `--input <file>` or `-i <file>`: Input ontology file. **Required.**
 - `--reasoner <name>` or `-r <name>`: Reasoner to use. Default: `hermit`. Explanation needs a
   reasoner that can decide arbitrary entailments; ELK is incomplete for this, so `hermit` (or
-  `jfact`) is recommended.
+  `jfact`) is recommended. `structural` is rejected, since it does no real reasoning.
 - `-M <mode>` or `--mode <mode>`: What to explain. One of:
   - `entailment` (default) - why the ontology entails the axiom given via `--axiom`.
   - `inconsistency` - why the ontology is inconsistent (explains `owl:Thing SubClassOf owl:Nothing`).

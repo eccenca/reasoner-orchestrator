@@ -113,8 +113,12 @@ public class ReasonerHelper {
         protected void addAxioms(OWLNamedIndividual entity, OWLReasoner reasoner,
                 OWLDataFactory df, Set<OWLClassAssertionAxiom> toReasionAxioms) {
             for (Node<OWLClass> node : reasoner.getTypes(entity, true)) {
-                toReasionAxioms.add(df.getOWLClassAssertionAxiom(
-                        node.getRepresentativeElement(), entity));
+                // JFact can return an empty node here. getRepresentativeElement() would throw,
+                // and InferredOntologyGenerator would drop this generator's whole output.
+                if (node.getSize() > 0) {
+                    toReasionAxioms.add(df.getOWLClassAssertionAxiom(
+                            node.getRepresentativeElement(), entity));
+                }
             }
         }
     }
