@@ -154,7 +154,8 @@ class ReasonerHelperTest {
   }
 
   @Test
-  void objectpropertycharacteristic_resolvesToBuiltinGenerator() {
+  void objectpropertycharacteristic_isSubtypeOfBuiltinGenerator() {
+    // A private subclass that also infers transitivity; see ReasonerHelper.
     List<InferredAxiomGenerator<? extends org.semanticweb.owlapi.model.OWLAxiom>> gens =
         ReasonerHelper.getInferredAxiomGenerators(List.of("objectpropertycharacteristic"), true);
     assertInstanceOf(InferredObjectPropertyCharacteristicAxiomGenerator.class, gens.get(0));

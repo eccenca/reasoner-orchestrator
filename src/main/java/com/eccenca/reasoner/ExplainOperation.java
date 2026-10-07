@@ -24,6 +24,7 @@ import org.semanticweb.owlapi.model.parameters.Imports;
 import org.semanticweb.owlapi.reasoner.Node;
 import org.semanticweb.owlapi.reasoner.OWLReasoner;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
+import org.semanticweb.owlapi.reasoner.structural.StructuralReasonerFactory;
 import org.semanticweb.owlapi.util.AnnotationValueShortFormProvider;
 import org.semanticweb.owlapi.util.BidirectionalShortFormProviderAdapter;
 import org.semanticweb.owlapi.util.ShortFormProvider;
@@ -124,6 +125,14 @@ public final class ExplainOperation {
    */
   public static Result explain(OWLOntology ontology, OWLReasonerFactory reasonerFactory,
       Mode mode, String axiomExpression, int maxExplanations) {
+
+    // The structural reasoner does no real reasoning: it finds no inconsistency or unsatisfiable
+    // class, and for an entailment it reports a wrong justification (not even the same one each
+    // time) instead of failing.
+    if (reasonerFactory instanceof StructuralReasonerFactory) {
+      throw new IllegalArgumentException("The structural reasoner cannot compute explanations. "
+          + "Use 'hermit' or 'jfact' instead.");
+    }
 
     OWLDataFactory df = ontology.getOWLOntologyManager().getOWLDataFactory();
     ShortFormProvider sfp = createShortFormProvider(ontology);

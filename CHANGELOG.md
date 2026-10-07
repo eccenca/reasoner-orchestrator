@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - `--output` file names ending in `.gz` are written gzip-compressed.
 - `--include-indirect` also applies to the `subdataproperty` generator; before, only direct data sub-properties were inferred.
 - Tests for the command line (`reason`, `explain`, `validate-profile`, dispatch and exit codes) and for catalog and file handling.
+- Tests for which reasoner infers each object property characteristic, which generators respect `--include-indirect`, which reasoner explains each `explain` mode, and which constructs each OWL 2 profile admits.
 
 ### Changed
 
@@ -20,10 +21,13 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - A `--catalog` or `--input` file that does not exist is an error.
 - Catalog entries map exactly one ontology IRI (no more prefix matching), relative paths are resolved against the catalog's directory, and catalog entries the input never imports no longer fail the run.
 - `validate-profile --profile` prints the canonical profile name (`EL`, not `el`).
+- `explain` rejects the `structural` reasoner, which reported wrong justifications for entailments and found no inconsistency or unsatisfiable class.
 - `explain -M unsatisfiability` on an inconsistent ontology fails with a hint to use `-M inconsistency`, instead of crashing with `InconsistentOntologyException`.
 
 ### Fixed
 
+- With `jfact`, the `classassertion` generator without `--include-indirect` produced nothing: JFact returns an empty node among an individual's direct types, which made the generator fail.
+- The `objectpropertycharacteristic` generator never inferred transitivity: OWLAPI's generator only checks it for simple properties, and a transitive property is never simple.
 - `--exclude-duplicate-axioms` missed asserted axioms that carry annotations, so they were written out as new inferences.
 - `--include-indirect` wrote an unsatisfiable class as a subclass of every class; it now writes `C SubClassOf owl:Nothing`.
 - `--reduce` removed both `SubClassOf` axioms between equivalent classes.

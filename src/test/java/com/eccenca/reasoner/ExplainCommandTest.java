@@ -268,4 +268,14 @@ class ExplainCommandTest {
             "-M", "unsatisfiability", "--explanation", tmp.resolve("out.md").toString()}));
     assertTrue(e.getMessage().contains("-M inconsistency"), e.getMessage());
   }
+
+  @Test
+  void run_structuralReasoner_isRejected() throws Exception {
+    Path in = input();
+    IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+        () -> ExplainCommand.run(new String[] {"--input", in.toString(), "--reasoner", "structural",
+            "--axiom", "A SubClassOf: C", "--explanation", tmp.resolve("out.md").toString()}));
+    assertTrue(e.getMessage().startsWith("The structural reasoner cannot compute explanations"),
+        e.getMessage());
+  }
 }

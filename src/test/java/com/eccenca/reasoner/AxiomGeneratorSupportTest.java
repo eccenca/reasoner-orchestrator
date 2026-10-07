@@ -30,6 +30,7 @@ import java.util.stream.Stream;
 
 import static com.eccenca.reasoner.CliTestSupport.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -43,6 +44,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * axiom; all other reasoners must not. A reasoner that does not implement a generator's OWLAPI
  * call (ELK for most property generators) produces no result at all: OWLAPI's
  * InferredOntologyGenerator only logs a warning.
+ *
+ * The object property characteristics generator gets one example per characteristic, since
+ * each characteristic is a separate check in the generator. A second test runs the generators
+ * affected by "--include-indirect" without it, and checks that only direct axioms come out.
  *
  * If a reasoner or OWLAPI upgrade changes what is supported, this test fails and the support
  * table in the plugin documentation needs updating along with it.
@@ -58,14 +63,41 @@ class AxiomGeneratorSupportTest {
   private static final Set<String> NOT_STRUCTURAL = Set.of("elk", "elk_emr", "hermit", "jfact");
   private static final Set<String> NOT_ELK = Set.of("hermit", "jfact", "structural");
   private static final Set<String> HERMIT_JFACT = Set.of("hermit", "jfact");
+  private static final Set<String> HERMIT = Set.of("hermit");
+
+  /** One characteristic often entails another (asymmetric implies irreflexive). */
+  private static final Set<AxiomType<?>> OBJECT_PROPERTY_CHARACTERISTICS = Set.of(
+      AxiomType.FUNCTIONAL_OBJECT_PROPERTY, AxiomType.INVERSE_FUNCTIONAL_OBJECT_PROPERTY,
+      AxiomType.SYMMETRIC_OBJECT_PROPERTY, AxiomType.ASYMMETRIC_OBJECT_PROPERTY,
+      AxiomType.REFLEXIVE_OBJECT_PROPERTY, AxiomType.IRREFLEXIVE_OBJECT_PROPERTY,
+      AxiomType.TRANSITIVE_OBJECT_PROPERTY);
 
   /**
    * One documented example: a name, the generator, the example ontology (Manchester frames),
-   * the axiom it documents, the axiom type every generated axiom must have, and the reasoners
+   * the axiom it documents, the axiom types every generated axiom must have, and the reasoners
    * that infer the documented axiom.
    */
   private record Example(String name, String generator, String frames,
-      Function<OWLDataFactory, OWLAxiom> expected, AxiomType<?> type, Set<String> inferredBy) {
+      Function<OWLDataFactory, OWLAxiom> expected, Set<AxiomType<?>> types,
+      Set<String> inferredBy) {
+    Example(String name, String generator, String frames,
+        Function<OWLDataFactory, OWLAxiom> expected, AxiomType<?> type, Set<String> inferredBy) {
+      this(name, generator, frames, expected, Set.of(type), inferredBy);
+    }
+
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  /**
+   * An example for a generator affected by "--include-indirect": without it, the direct axiom
+   * is inferred by the given reasoners, and the indirect axiom by none.
+   */
+  private record DirectExample(String name, String generator, String frames,
+      Function<OWLDataFactory, OWLAxiom> direct, Function<OWLDataFactory, OWLAxiom> indirect,
+      Set<String> inferredBy) {
     @Override
     public String toString() {
       return name;
@@ -166,12 +198,51 @@ class AxiomGeneratorSupportTest {
           df -> df.getOWLInverseObjectPropertiesAxiom(
               op(df, "hasAlternativeLecture"), op(df, "hasAlternativeLecture")),
           AxiomType.INVERSE_OBJECT_PROPERTIES, NOT_ELK),
-      new Example("ObjectPropertyCharacteristic", "ObjectPropertyCharacteristic", """
+      new Example("ObjectPropertyCharacteristic (functional)", "ObjectPropertyCharacteristic", """
           ObjectProperty: studentOf Characteristics: Functional
           ObjectProperty: enrolledIn SubPropertyOf: studentOf
           """,
           df -> df.getOWLFunctionalObjectPropertyAxiom(op(df, "enrolledIn")),
-          AxiomType.FUNCTIONAL_OBJECT_PROPERTY, HERMIT_JFACT),
+          OBJECT_PROPERTY_CHARACTERISTICS, HERMIT_JFACT),
+      new Example("ObjectPropertyCharacteristic (inverse functional)",
+          "ObjectPropertyCharacteristic", """
+          ObjectProperty: hasStudentId Characteristics: Functional
+          ObjectProperty: studentIdOf InverseOf: hasStudentId
+          """,
+          df -> df.getOWLInverseFunctionalObjectPropertyAxiom(op(df, "studentIdOf")),
+          OBJECT_PROPERTY_CHARACTERISTICS, HERMIT_JFACT),
+      new Example("ObjectPropertyCharacteristic (symmetric)", "ObjectPropertyCharacteristic", """
+          ObjectProperty: colleagueOf
+          ObjectProperty: worksWith EquivalentTo: colleagueOf InverseOf: colleagueOf
+          """,
+          df -> df.getOWLSymmetricObjectPropertyAxiom(op(df, "worksWith")),
+          OBJECT_PROPERTY_CHARACTERISTICS, HERMIT_JFACT),
+      // JFact does not infer that asymmetry is inherited by sub-properties.
+      new Example("ObjectPropertyCharacteristic (asymmetric)", "ObjectPropertyCharacteristic", """
+          ObjectProperty: supervises Characteristics: Asymmetric
+          ObjectProperty: advises SubPropertyOf: supervises
+          """,
+          df -> df.getOWLAsymmetricObjectPropertyAxiom(op(df, "advises")),
+          OBJECT_PROPERTY_CHARACTERISTICS, HERMIT),
+      new Example("ObjectPropertyCharacteristic (reflexive)", "ObjectPropertyCharacteristic", """
+          ObjectProperty: relatedTo
+          ObjectProperty: knows Characteristics: Reflexive SubPropertyOf: relatedTo
+          """,
+          df -> df.getOWLReflexiveObjectPropertyAxiom(op(df, "relatedTo")),
+          OBJECT_PROPERTY_CHARACTERISTICS, HERMIT_JFACT),
+      new Example("ObjectPropertyCharacteristic (irreflexive)", "ObjectPropertyCharacteristic", """
+          ObjectProperty: parentOf Characteristics: Irreflexive
+          ObjectProperty: motherOf SubPropertyOf: parentOf
+          """,
+          df -> df.getOWLIrreflexiveObjectPropertyAxiom(op(df, "motherOf")),
+          OBJECT_PROPERTY_CHARACTERISTICS, HERMIT_JFACT),
+      // OWLAPI's own generator never infers transitivity (it only checks simple properties).
+      new Example("ObjectPropertyCharacteristic (transitive)", "ObjectPropertyCharacteristic", """
+          ObjectProperty: partOf Characteristics: Transitive
+          ObjectProperty: componentOf EquivalentTo: partOf
+          """,
+          df -> df.getOWLTransitiveObjectPropertyAxiom(op(df, "componentOf")),
+          OBJECT_PROPERTY_CHARACTERISTICS, HERMIT_JFACT),
       new Example("SubObjectProperty", "SubObjectProperty", """
           ObjectProperty: memberOf
           ObjectProperty: studentOf SubPropertyOf: memberOf
@@ -204,8 +275,57 @@ class AxiomGeneratorSupportTest {
           df -> df.getOWLObjectPropertyDomainAxiom(op(df, "hasRoleIn"), c(df, "Person")),
           AxiomType.OBJECT_PROPERTY_DOMAIN, HERMIT_JFACT));
 
+  private static final List<DirectExample> DIRECT_EXAMPLES = List.of(
+      new DirectExample("SubClass", "SubClass", """
+          Class: Agent
+          Class: Person SubClassOf: Agent
+          Class: Person DisjointUnionOf: Student, Professor
+          Class: Student
+          Class: Professor
+          """,
+          df -> df.getOWLSubClassOfAxiom(c(df, "Student"), c(df, "Person")),
+          df -> df.getOWLSubClassOfAxiom(c(df, "Student"), c(df, "Agent")),
+          NOT_STRUCTURAL),
+      new DirectExample("SubObjectProperty", "SubObjectProperty", """
+          ObjectProperty: relatedTo
+          ObjectProperty: memberOf SubPropertyOf: relatedTo
+          ObjectProperty: studentOf SubPropertyOf: memberOf
+          ObjectProperty: enrolledIn EquivalentTo: studentOf
+          """,
+          df -> df.getOWLSubObjectPropertyOfAxiom(op(df, "enrolledIn"), op(df, "memberOf")),
+          df -> df.getOWLSubObjectPropertyOfAxiom(op(df, "enrolledIn"), op(df, "relatedTo")),
+          ALL),
+      new DirectExample("SubDataProperty", "SubDataProperty", """
+          DataProperty: label
+          DataProperty: identifier SubPropertyOf: label
+          DataProperty: studentIdentifier SubPropertyOf: identifier
+          DataProperty: enrollmentNumber EquivalentTo: studentIdentifier
+          """,
+          df -> df.getOWLSubDataPropertyOfAxiom(dp(df, "enrollmentNumber"), dp(df, "identifier")),
+          df -> df.getOWLSubDataPropertyOfAxiom(dp(df, "enrollmentNumber"), dp(df, "label")),
+          // The structural reasoner ignores data property equivalence.
+          HERMIT_JFACT),
+      // JFact returns an empty node among the direct types, which used to drop the output.
+      new DirectExample("ClassAssertion", "ClassAssertion", """
+          ObjectProperty: enrolledIn
+          Class: University
+          Class: Agent
+          Class: Person SubClassOf: Agent
+          Class: Student EquivalentTo: Person and enrolledIn some University
+          Individual: LeipzigUniversity Types: University
+          Individual: John Types: Person Facts: enrolledIn LeipzigUniversity
+          """,
+          df -> df.getOWLClassAssertionAxiom(c(df, "Student"), i(df, "John")),
+          df -> df.getOWLClassAssertionAxiom(c(df, "Agent"), i(df, "John")),
+          NOT_STRUCTURAL));
+
   static Stream<Arguments> examplesByReasoner() {
     return EXAMPLES.stream().flatMap(e -> REASONERS.stream().map(r -> Arguments.of(e, r)));
+  }
+
+  static Stream<Arguments> directExamplesByReasoner() {
+    return DIRECT_EXAMPLES.stream()
+        .flatMap(e -> REASONERS.stream().map(r -> Arguments.of(e, r)));
   }
 
   @TempDir
@@ -215,21 +335,7 @@ class AxiomGeneratorSupportTest {
   @MethodSource("examplesByReasoner")
   void generatorInfersDocumentedAxiomExactlyWithSupportingReasoners(Example example,
       String reasoner) throws Exception {
-    Path inputFile = write(tmp.resolve("in.omn"), "Prefix: : <" + NS + ">\n"
-        + "Ontology: <http://example.org/test>\n" + example.frames());
-
-    // The options the cmem plugin passes, followed by its --reduce step.
-    OWLOntology input = IOHelper.loadOntology(inputFile.toString());
-    OWLReasonerFactory factory = ReasonerFactoryHelper.getReasonerFactory(reasoner);
-    Map<String, String> options = new HashMap<>(ReasonOperation.getDefaultOptions());
-    options.put("axiom-generators", example.generator());
-    options.put("include-indirect", "true");
-    options.put("exclude-duplicate-axioms", "true");
-    options.put("exclude-owl-thing", "true");
-    options.put("exclude-tautologies", "true");
-    options.put("exclude-external-entities", "true");
-    OWLOntology result = ReasonOperation.reasonCreateNewOntology(input, factory, options);
-    ReduceOperation.reduce(result, factory);
+    OWLOntology result = reason(example.frames(), example.generator(), reasoner, true);
 
     OWLAxiom expected = example.expected().apply(result.getOWLOntologyManager().getOWLDataFactory());
 
@@ -245,7 +351,47 @@ class AxiomGeneratorSupportTest {
         .filter(ax -> !("elk_emr".equals(reasoner) && ax instanceof OWLSubClassOfAxiom sub
             && sub.getSuperClass().isAnonymous()))
         .map(OWLAxiom::getAxiomType).collect(Collectors.toSet());
-    assertTrue(types.isEmpty() || types.equals(Set.of(example.type())),
+    assertTrue(example.types().containsAll(types),
         "the " + example.generator() + " generator produced other axiom types: " + types);
+  }
+
+  @ParameterizedTest(name = "{0} with {1}")
+  @MethodSource("directExamplesByReasoner")
+  void generatorWithoutIncludeIndirectInfersOnlyDirectAxioms(DirectExample example,
+      String reasoner) throws Exception {
+    OWLOntology result = reason(example.frames(), example.generator(), reasoner, false);
+    OWLDataFactory df = result.getOWLOntologyManager().getOWLDataFactory();
+
+    OWLAxiom direct = example.direct().apply(df);
+    boolean inferred = result.containsAxiom(
+        direct, Imports.EXCLUDED, AxiomAnnotations.IGNORE_AXIOM_ANNOTATIONS);
+    assertEquals(example.inferredBy().contains(reasoner), inferred,
+        (inferred ? "unexpectedly inferred " : "did not infer ") + direct + "\noutput: "
+            + result.getLogicalAxioms());
+
+    OWLAxiom indirect = example.indirect().apply(df);
+    assertFalse(result.containsAxiom(
+        indirect, Imports.EXCLUDED, AxiomAnnotations.IGNORE_AXIOM_ANNOTATIONS),
+        "inferred the indirect " + indirect + "\noutput: " + result.getLogicalAxioms());
+  }
+
+  /** Reason over the frames with the options the cmem plugin passes, then its --reduce step. */
+  private OWLOntology reason(String frames, String generator, String reasoner,
+      boolean includeIndirect) throws Exception {
+    Path inputFile = write(tmp.resolve("in.omn"), "Prefix: : <" + NS + ">\n"
+        + "Ontology: <http://example.org/test>\n" + frames);
+
+    OWLOntology input = IOHelper.loadOntology(inputFile.toString());
+    OWLReasonerFactory factory = ReasonerFactoryHelper.getReasonerFactory(reasoner);
+    Map<String, String> options = new HashMap<>(ReasonOperation.getDefaultOptions());
+    options.put("axiom-generators", generator);
+    options.put("include-indirect", String.valueOf(includeIndirect));
+    options.put("exclude-duplicate-axioms", "true");
+    options.put("exclude-owl-thing", "true");
+    options.put("exclude-tautologies", "true");
+    options.put("exclude-external-entities", "true");
+    OWLOntology result = ReasonOperation.reasonCreateNewOntology(input, factory, options);
+    ReduceOperation.reduce(result, factory);
+    return result;
   }
 }

@@ -2,8 +2,10 @@ package com.eccenca.reasoner;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.io.StringDocumentSource;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLDataFactory;
@@ -189,5 +191,30 @@ class ValidateProfileOperationTest {
     OWLOntology onto = emptyOntology();
     assertThrows(IllegalArgumentException.class,
         () -> ValidateProfileOperation.check(onto, null));
+  }
+
+  // --- profile boundaries -------------------------------------------------------------------
+
+  /**
+   * One construct per row that each profile either admits or rejects, following the OWL 2
+   * profile definitions. Pins down which profiles OWLAPI's checkers accept, across upgrades.
+   */
+  @ParameterizedTest(name = "{0}")
+  @CsvSource(delimiter = '|', textBlock = """
+      min cardinality superclass  | Class: B | ObjectProperty: p | Class: A SubClassOf: p min 2 B  | Full DL
+      union superclass            | Class: B | Class: C          | Class: A SubClassOf: B or C     | Full DL
+      existential equivalence     | Class: B | ObjectProperty: p | Class: A EquivalentTo: p some B | Full DL EL
+      existential superclass      | Class: B | ObjectProperty: p | Class: A SubClassOf: p some B   | Full DL EL QL
+      universal superclass        | Class: B | ObjectProperty: p | Class: A SubClassOf: p only B   | Full DL RL
+      functional object property  | Class: B | Class: A          | ObjectProperty: p Characteristics: Functional | Full DL RL
+      inverse object properties   | Class: B | ObjectProperty: q | ObjectProperty: p InverseOf: q  | Full DL QL RL
+      """)
+  void validProfiles_profileBoundaries(String name, String frame1, String frame2, String frame3,
+      String expected) throws Exception {
+    OWLOntology onto = OWLManager.createOWLOntologyManager().loadOntologyFromOntologyDocument(
+        new StringDocumentSource("Prefix: : <" + NS + ">\nOntology: <" + NS + "onto>\n"
+            + String.join("\n", frame1, frame2, frame3) + "\n"));
+
+    assertEquals(List.of(expected.split(" ")), ValidateProfileOperation.validProfiles(onto));
   }
 }
