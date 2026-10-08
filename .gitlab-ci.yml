@@ -38,7 +38,7 @@ check:
   interruptible: true
   before_script:
     # The Taskfile shells out to curl (trivy install); the image may not ship it.
-    - command -v curl >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq curl)
+    - command -v curl >/dev/null 2>&1 || apk add --no-cache curl
     - sh -c "$(curl --location https://taskfile.dev/install.sh)" -- -d -b /usr/local/bin "$TASK_VERSION"
     - task --version
   script:

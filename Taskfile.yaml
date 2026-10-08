@@ -1,7 +1,7 @@
 version: '3'
 
 vars:
-  TRIVY_VERSION: v0.74.0
+  TRIVY_VERSION: v0.75.0
   TRIVY_BIN: '.bin/trivy{{if eq OS "windows"}}.exe{{end}}'
 
 tasks:
@@ -55,7 +55,9 @@ tasks:
   tool:trivy:
     desc: Ensure trivy binary is available locally
     status:
+      # Re-install when TRIVY_VERSION changes, not only when the binary is missing (CI caches .bin).
       - test -f {{.TRIVY_BIN}}
+      - '[[ "$({{.TRIVY_BIN}} --version)" == *"Version: {{trimPrefix "v" .TRIVY_VERSION}}"* ]]'
     cmds:
       - cmd: mkdir -p ./.bin
         platforms: [linux, darwin]

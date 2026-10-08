@@ -21,9 +21,9 @@
     <elk.version>0.6.0</elk.version>
     <hermit.version>1.4.5.519</hermit.version>
     <jfact.version>5.0.3</jfact.version>
-    <owlexplanation.version>5.0.0</owlexplanation.version>
+    <owlexplanation.version>5.0.1</owlexplanation.version>
     <slf4j.version>2.0.20</slf4j.version>
-    <logback.version>1.6.4</logback.version>
+    <logback.version>1.6.5</logback.version>
     <commons-io.version>2.22.0</commons-io.version>
 
     <!-- Test dependency versions -->
@@ -179,7 +179,7 @@
     <dependency>
       <groupId>org.apache.commons</groupId>
       <artifactId>commons-lang3</artifactId>
-      <version>3.20.0</version>
+      <version>3.21.0</version>
     </dependency>
 
     <!-- Test dependencies -->
