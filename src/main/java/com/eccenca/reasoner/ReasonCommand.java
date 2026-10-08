@@ -1,11 +1,13 @@
 package com.eccenca.reasoner;
 
 import com.eccenca.reasoner.util.IOHelper;
+import com.eccenca.reasoner.util.Skolemizer;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.File;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -29,6 +31,10 @@ import java.util.Set;
  *
  * Use --reduce-reasoner to reduce with a different reasoner than the one used for --reason;
  * otherwise the same --reasoner is reused for the reduce step.
+ *
+ * --skolemize replaces the blank nodes of the output with stable IRIs (see Skolemizer):
+ * --skolem-base sets their prefix (default urn:uuid:), --skolem-scope separates the IRIs of
+ * different outputs (e.g. pass the output graph IRI).
  *
  * No CLI framework/dependency is used - arguments are parsed by hand below. Unknown
  * arguments and invalid values are rejected.
@@ -56,6 +62,9 @@ public final class ReasonCommand {
     String outputPath;
     boolean reduce = false;
     String reduceReasonerName;
+    boolean skolemize = false;
+    String skolemBase;
+    String skolemScope;
 
     /** The reasoner the reduce step uses: --reduce-reasoner if given, else --reasoner. */
     String effectiveReduceReasonerName() {
@@ -128,6 +137,16 @@ public final class ReasonCommand {
         case "-o":
           o.outputPath = Args.requireValue(args, ++i, arg);
           break;
+        case "--skolemize":
+          o.skolemize = Args.readBooleanFlag(args, i);
+          i = Args.maybeConsumeBooleanValue(args, i);
+          break;
+        case "--skolem-base":
+          o.skolemBase = Args.requireValue(args, ++i, arg);
+          break;
+        case "--skolem-scope":
+          o.skolemScope = Args.requireValue(args, ++i, arg);
+          break;
         case "--reduce":
           o.reduce = Args.readBooleanFlag(args, i);
           i = Args.maybeConsumeBooleanValue(args, i);
@@ -142,6 +161,14 @@ public final class ReasonCommand {
     }
     if (o.outputPath == null) {
       throw new IllegalArgumentException("--output is required");
+    }
+    if (o.skolemize) {
+      IOHelper.checkSkolemizable(new File(o.outputPath));
+      if (o.skolemBase != null) {
+        Skolemizer.checkBase(o.skolemBase);
+      }
+    } else if (o.skolemBase != null || o.skolemScope != null) {
+      throw new IllegalArgumentException("--skolem-base and --skolem-scope require --skolemize");
     }
 
     // "all" is a synonym for "true" for --exclude-tautologies, kept for robot-CLI muscle memory
@@ -177,7 +204,8 @@ public final class ReasonCommand {
     }
 
     logger.info("Saving output to {}", o.outputPath);
-    IOHelper.saveOntology(outputOntology, o.outputPath);
+    Skolemizer skolemizer = o.skolemize ? new Skolemizer(o.skolemBase, o.skolemScope) : null;
+    IOHelper.saveOntology(outputOntology, new File(o.outputPath), skolemizer);
 
     logger.info("Done.");
   }

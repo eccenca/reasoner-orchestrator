@@ -1,6 +1,7 @@
 package com.eccenca.reasoner;
 
 import com.eccenca.reasoner.util.IOHelper;
+import com.eccenca.reasoner.util.Skolemizer;
 import org.semanticweb.owlapi.formats.NTriplesDocumentFormat;
 import org.semanticweb.owlapi.formats.TurtleDocumentFormat;
 import org.semanticweb.owlapi.model.OWLDocumentFormat;
@@ -37,6 +38,9 @@ import java.nio.file.Files;
  *                       "Axiom Impact" section) as a standalone ontology to this file - not the
  *                       whole input ontology or its imports closure.
  *   --format            nt (default, N-Triples) | ttl (Turtle). Only relevant with --output.
+ *   --skolemize         Replace blank nodes in --output with IRIs (see Skolemizer).
+ *   --skolem-base       IRI prefix for those IRIs. Default: urn:uuid:
+ *   --skolem-scope      Separates the IRIs of different outputs, e.g. the output graph IRI.
  *
  * No CLI framework/dependency is used - arguments are parsed by hand below. Unknown
  * arguments and invalid values are rejected.
@@ -58,6 +62,9 @@ public final class ExplainCommand {
     String explanationPath;
     String outputPath;
     String format = "nt";
+    boolean skolemize = false;
+    String skolemBase;
+    String skolemScope;
   }
 
   public static void run(String[] args) throws Exception {
@@ -107,6 +114,16 @@ public final class ExplainCommand {
         case "--format":
           o.format = Args.requireValue(args, ++i, arg);
           break;
+        case "--skolemize":
+          o.skolemize = Args.readBooleanFlag(args, i);
+          i = Args.maybeConsumeBooleanValue(args, i);
+          break;
+        case "--skolem-base":
+          o.skolemBase = Args.requireValue(args, ++i, arg);
+          break;
+        case "--skolem-scope":
+          o.skolemScope = Args.requireValue(args, ++i, arg);
+          break;
         default:
           throw Args.unknownArgument(arg);
       }
@@ -124,6 +141,14 @@ public final class ExplainCommand {
     if (o.outputPath != null && !"nt".equalsIgnoreCase(o.format)
         && !"ttl".equalsIgnoreCase(o.format)) {
       throw new IllegalArgumentException("--format must be nt or ttl");
+    }
+    // Like --format, the skolem options only concern --output (nt and ttl are both RDF).
+    if (o.skolemize) {
+      if (o.skolemBase != null) {
+        Skolemizer.checkBase(o.skolemBase);
+      }
+    } else if (o.skolemBase != null || o.skolemScope != null) {
+      throw new IllegalArgumentException("--skolem-base and --skolem-scope require --skolemize");
     }
     return o;
   }
@@ -158,7 +183,8 @@ public final class ExplainCommand {
       // Save exactly the axioms the explanation was built from (same as the Markdown's
       // "Axiom Impact" section) - not the whole input ontology or its imports closure.
       IOHelper.saveAxiomsAsOntology(
-          inputOntology.getOWLOntologyManager(), result.axioms, ontOut, docFormat);
+          inputOntology.getOWLOntologyManager(), result.axioms, ontOut, docFormat,
+          o.skolemize ? new Skolemizer(o.skolemBase, o.skolemScope) : null);
     }
 
     logger.info("Done.");

@@ -7,6 +7,7 @@ import org.semanticweb.owlapi.io.FileDocumentSource;
 import org.semanticweb.owlapi.io.StreamDocumentSource;
 import org.semanticweb.owlapi.io.OWLOntologyDocumentSource;
 
+import org.eclipse.rdf4j.rio.RDFFormat;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -252,9 +253,18 @@ public class IOHelper {
      */
     public static void saveAxiomsAsOntology(OWLOntologyManager manager, Set<OWLAxiom> axioms,
             File outputFile, OWLDocumentFormat format) throws IOException {
+        saveAxiomsAsOntology(manager, axioms, outputFile, format, null);
+    }
+
+    /**
+     * Like {@link #saveAxiomsAsOntology(OWLOntologyManager, Set, File, OWLDocumentFormat)},
+     * replacing blank nodes with IRIs if a skolemizer is given (see {@link Skolemizer}).
+     */
+    public static void saveAxiomsAsOntology(OWLOntologyManager manager, Set<OWLAxiom> axioms,
+            File outputFile, OWLDocumentFormat format, Skolemizer skolemizer) throws IOException {
         try {
             OWLOntology ontology = manager.createOntology(axioms);
-            write(ontology, format, outputFile);
+            write(ontology, format, outputFile, skolemizer);
         } catch (OWLOntologyCreationException e) {
             throw new IOException("Failed to save axioms: " + outputFile, e);
         }
@@ -274,9 +284,32 @@ public class IOHelper {
      * extension before it.
      */
     public static void saveOntology(OWLOntology ontology, File outputFile) throws IOException {
-        String formatName = getFormatName(outputFile);
-        OWLDocumentFormat format = getFormat(formatName);
-        saveOntology(ontology, outputFile, format);
+        saveOntology(ontology, outputFile, (Skolemizer) null);
+    }
+
+    /**
+     * Like {@link #saveOntology(OWLOntology, File)}, replacing blank nodes with IRIs if a
+     * skolemizer is given (see {@link Skolemizer}). Skolemizing needs an RDF format: N-Triples,
+     * Turtle or RDF/XML (see {@link #checkSkolemizable(File)}).
+     */
+    public static void saveOntology(OWLOntology ontology, File outputFile, Skolemizer skolemizer)
+            throws IOException {
+        OWLDocumentFormat format = getFormat(getFormatName(outputFile));
+        if (format instanceof RDFDocumentFormat) {
+            ((RDFDocumentFormat) format).setAddMissingTypes(false);
+        }
+        write(ontology, format, outputFile, skolemizer);
+    }
+
+    /**
+     * Throws if the output format chosen by the file's extension can't be skolemized, so that
+     * callers can reject the option before doing any work.
+     */
+    public static void checkSkolemizable(File outputFile) {
+        if (rdfFormat(getFormat(getFormatName(outputFile))) == null) {
+            throw new IllegalArgumentException("Blank nodes can only be replaced in RDF output "
+                    + "(.nt, .ttl, .owl, .xml), not in " + outputFile.getName());
+        }
     }
 
     /**
@@ -289,15 +322,16 @@ public class IOHelper {
         if (format instanceof RDFDocumentFormat) {
             ((RDFDocumentFormat) format).setAddMissingTypes(false);
         }
-        write(ontology, format, outputFile);
+        write(ontology, format, outputFile, null);
     }
 
     /**
-     * Render the ontology, clean it up if it is N-Triples (see {@link #stripOntologyHeaderTriple})
-     * and write it to the file, gzip-compressed if the file name ends in ".gz".
+     * Render the ontology, replace its blank nodes if a skolemizer is given, clean it up if it is
+     * N-Triples (see {@link #stripOntologyHeaderTriple}) and write it to the file, gzip-compressed
+     * if the file name ends in ".gz".
      */
-    private static void write(OWLOntology ontology, OWLDocumentFormat format, File outputFile)
-            throws IOException {
+    private static void write(OWLOntology ontology, OWLDocumentFormat format, File outputFile,
+            Skolemizer skolemizer) throws IOException {
         ByteArrayOutputStream rendered = new ByteArrayOutputStream();
         try {
             ontology.getOWLOntologyManager().saveOntology(ontology, format, rendered);
@@ -305,6 +339,14 @@ public class IOHelper {
             throw new IOException("Failed to save ontology: " + outputFile, e);
         }
         String content = rendered.toString(StandardCharsets.UTF_8);
+        if (skolemizer != null) {
+            RDFFormat rdfFormat = rdfFormat(format);
+            if (rdfFormat == null) {
+                throw new IllegalArgumentException("Blank nodes can only be replaced in RDF "
+                        + "output (N-Triples, Turtle, RDF/XML), not in " + format.getKey());
+            }
+            content = skolemizer.skolemize(content, rdfFormat);
+        }
         if (format instanceof NTriplesDocumentFormat) {
             content = stripOntologyHeaderTriple(content);
         }
@@ -356,6 +398,20 @@ public class IOHelper {
             kept.remove(kept.size() - 1);
         }
         return kept.isEmpty() ? "" : String.join("\n", kept) + "\n";
+    }
+
+    /** The RDF4J format matching an OWLAPI RDF format, or null for non-RDF formats. */
+    private static RDFFormat rdfFormat(OWLDocumentFormat format) {
+        if (format instanceof NTriplesDocumentFormat) {
+            return RDFFormat.NTRIPLES;
+        }
+        if (format instanceof TurtleDocumentFormat) {
+            return RDFFormat.TURTLE;
+        }
+        if (format instanceof RDFXMLDocumentFormat) {
+            return RDFFormat.RDFXML;
+        }
+        return null;
     }
 
     /**

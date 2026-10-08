@@ -350,4 +350,73 @@ class ReasonCommandTest {
     assertTrue(result.contains(X_TYPE_B), result.toString());
     assertFalse(result.contains(X_Q_Y), result.toString());
   }
+
+  // --- --skolemize ----------------------------------------------------------------------------
+
+  /** hasStudent ⊑ studentOf⁻ is written with a blank node for the inverse property. */
+  private static final String INVERSE_TTL = CliTestSupport.PREFIXES + String.join("\n",
+      ":studentOf a owl:ObjectProperty .",
+      ":hasStudent a owl:ObjectProperty .",
+      ":enrolledIn a owl:ObjectProperty ; rdfs:subPropertyOf :studentOf ; owl:inverseOf :hasStudent .",
+      "");
+
+  private Path reasonInverse(String name, String... extraArgs) throws Exception {
+    Path in = write(tmp.resolve("inverse.ttl"), INVERSE_TTL);
+    Path out = tmp.resolve(name + ".nt");
+    ReasonCommand.run(concat(new String[] {"--input", in.toString(), "--output", out.toString(),
+        "--reasoner", "hermit", "--axiom-generators", "SubObjectProperty"}, extraArgs));
+    return out;
+  }
+
+  @Test
+  void run_withoutSkolemize_outputHasBlankNodes() throws Exception {
+    assertTrue(Files.readString(reasonInverse("plain")).contains("_:"));
+  }
+
+  @Test
+  void run_skolemize_replacesBlankNodesWithStableIris() throws Exception {
+    String first = Files.readString(reasonInverse("first", "--skolemize"));
+    String second = Files.readString(reasonInverse("second", "--skolemize"));
+
+    assertFalse(first.contains("_:"), first);
+    assertTrue(first.contains("<urn:uuid:"), first);
+    assertTrue(first.contains("<http://www.w3.org/2002/07/owl#inverseOf> <" + NS + "studentOf>"),
+        first);
+    assertEquals(first, second, "the same output must get the same IRIs");
+  }
+
+  @Test
+  void run_skolemBaseAndScope_areUsed() throws Exception {
+    String base = "https://ns.example.org/.well-known/genid/";
+    String a = Files.readString(reasonInverse("a", "--skolemize", "--skolem-base", base,
+        "--skolem-scope", "https://ns.example.org/graph-a/"));
+    String b = Files.readString(reasonInverse("b", "--skolemize", "--skolem-base", base,
+        "--skolem-scope", "https://ns.example.org/graph-b/"));
+
+    assertTrue(a.contains("<" + base), a);
+    assertFalse(a.equals(b), "different scopes must give different IRIs");
+  }
+
+  @Test
+  void parse_skolemOptionsWithoutSkolemize_areRejected() {
+    assertEquals("--skolem-base and --skolem-scope require --skolemize",
+        parseError("--skolem-base", "urn:uuid:").getMessage());
+    assertEquals("--skolem-base and --skolem-scope require --skolemize",
+        parseError("--skolem-scope", "g").getMessage());
+  }
+
+  @Test
+  void parse_skolemizeWithNonRdfOutput_isRejected() {
+    IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+        () -> ReasonCommand.parse(new String[] {"--input", "in.ttl", "--output", "out.ofn",
+            "--skolemize"}));
+    assertTrue(e.getMessage().startsWith("Blank nodes can only be replaced in RDF output"),
+        e.getMessage());
+  }
+
+  @Test
+  void parse_invalidSkolemBase_isRejected() {
+    assertTrue(parseError("--skolemize", "--skolem-base", "genid/").getMessage()
+        .startsWith("Invalid value for --skolem-base"));
+  }
 }

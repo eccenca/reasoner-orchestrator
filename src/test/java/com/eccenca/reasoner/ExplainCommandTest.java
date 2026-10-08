@@ -278,4 +278,38 @@ class ExplainCommandTest {
     assertTrue(e.getMessage().startsWith("The structural reasoner cannot compute explanations"),
         e.getMessage());
   }
+
+  // --- --skolemize ----------------------------------------------------------------------------
+
+  @Test
+  void run_skolemize_replacesBlankNodesInOutput() throws Exception {
+    // The justification of A ⊑ ∃p.C contains the restriction A ⊑ ∃p.B, a blank node in RDF.
+    Path in = write(tmp.resolve("restriction.ttl"), PREFIXES + String.join("\n",
+        ":p a owl:ObjectProperty .",
+        ":A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ;",
+        "    owl:someValuesFrom :B ] .",
+        ":B a owl:Class ; rdfs:subClassOf :C .",
+        ":C a owl:Class .",
+        ""));
+    Path plain = tmp.resolve("plain.nt");
+    Path skolemized = tmp.resolve("skolemized.nt");
+    String[] common = {"--input", in.toString(), "--axiom", "A SubClassOf: p some C"};
+
+    ExplainCommand.run(concat(common, new String[] {
+        "--explanation", tmp.resolve("a.md").toString(), "--output", plain.toString()}));
+    ExplainCommand.run(concat(common, new String[] {
+        "--explanation", tmp.resolve("b.md").toString(), "--output", skolemized.toString(),
+        "--skolemize"}));
+
+    assertTrue(Files.readString(plain).contains("_:"));
+    String content = Files.readString(skolemized);
+    assertFalse(content.contains("_:"), content);
+    assertTrue(content.contains("<urn:uuid:"), content);
+  }
+
+  @Test
+  void parse_skolemOptionsWithoutSkolemize_areRejected() {
+    assertEquals("--skolem-base and --skolem-scope require --skolemize",
+        parseError("--skolem-scope", "g").getMessage());
+  }
 }

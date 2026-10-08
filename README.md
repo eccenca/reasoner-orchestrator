@@ -53,6 +53,11 @@ java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options]
   an explicit value (`--reduce true` / `--reduce false`).
 - `--reduce-reasoner <name>`: Use a different reasoner for the `--reduce` step than the one
   used for reasoning. If omitted, `--reduce` reuses whatever `--reasoner` you specified.
+- `--skolemize`: Replace the blank nodes of the output with IRIs, so no information is lost for
+  consumers that can't keep blank nodes. See [Replacing blank nodes](#replacing-blank-nodes).
+- `--skolem-base <iri>`: Prefix of those IRIs. Default: `urn:uuid:`. Requires `--skolemize`.
+- `--skolem-scope <string>`: Separates the IRIs of different outputs, e.g. the output graph IRI.
+  Requires `--skolemize`.
 
 ## `explain`
 
@@ -86,6 +91,8 @@ java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <m
   Impact" section - as a standalone ontology to this file. This is not the input ontology and
   not its imports closure; it's only the axioms the explanation(s) actually used.
 - `--format <fmt>`: `nt` (default, N-Triples) | `ttl` (Turtle). Only relevant with `--output`.
+- `--skolemize`, `--skolem-base <iri>`, `--skolem-scope <string>`: Replace the blank nodes in
+  `--output` with IRIs, as for `reason` (see [Replacing blank nodes](#replacing-blank-nodes)).
 
 ### Explain examples
 
@@ -144,6 +151,27 @@ java -jar eccenca-reasoner.jar validate-profile --input onto.owl
 # Does it conform to OWL 2 EL specifically?
 java -jar eccenca-reasoner.jar validate-profile --input onto.owl --profile EL
 ```
+
+## Replacing blank nodes
+
+Inferred axioms with class expressions (e.g. `A SubClassOf: p some B`, which `elk_emr` adds),
+inverse properties or disjointness of three or more classes are written to RDF with blank nodes.
+`--skolemize` (for `reason`, and for `explain --output`) replaces each blank node with an IRI
+`<skolem-base><uuid>`, keeping every triple; this needs RDF output (N-Triples, Turtle, RDF/XML).
+
+- The UUIDs are name-based (version 5) and computed from what the blank node stands for: its
+  outgoing triples (nested blank nodes included), the triples pointing to it, and the
+  `--skolem-scope`. The same output therefore always gets the same IRIs, which keeps re-runs and
+  diffs stable. Two blank nodes only get the same IRI if they would produce identical triples.
+- The UUID namespace is `uuid5(NAMESPACE_URL, "https://vocab.eccenca.com/reasoner/skolem")` =
+  `b4971758-d8b5-5cae-b898-55e5df380a78`.
+- For IRIs that consumers can recognize as replaced blank nodes, use RDF 1.1's well-known path
+  under a domain you control, e.g. `--skolem-base https://example.org/.well-known/genid/`.
+- With a fixed base, the same expression gets the same IRI in every output unless
+  `--skolem-scope` differs, e.g. the IRI of the graph the output is loaded into.
+- The result is lossless RDF but no longer OWL 2 in RDF: the OWL mapping requires blank nodes
+  for class expressions, so tools that read the graph as an ontology may misinterpret these
+  nodes. Blank nodes are therefore kept unless `--skolemize` is given.
 
 ## Available Reasoners
 
