@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Added
 
+- The version is computed from git tags (`v0.0.1` -> `0.0.1`, branches -> e.g. `0.0.2-develop-SNAPSHOT`) by the maven-git-versioning-extension; `java -jar eccenca-reasoner.jar --version` prints it together with the commit.
 - `--skolemize` for `reason` and `explain --output` replaces blank nodes in the output with stable, name-based UUID IRIs; `--skolem-base` sets their prefix (default `urn:uuid:`) and `--skolem-scope` separates the IRIs of different outputs.
 - `--output` file names ending in `.gz` are written gzip-compressed.
 - `--include-indirect` also applies to the `subdataproperty` generator; before, only direct data sub-properties were inferred.

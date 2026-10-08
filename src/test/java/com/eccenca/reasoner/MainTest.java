@@ -17,6 +17,7 @@ import static com.eccenca.reasoner.CliTestSupport.CHAIN_TTL;
 import static com.eccenca.reasoner.CliTestSupport.subClassTriple;
 import static com.eccenca.reasoner.CliTestSupport.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -97,5 +98,20 @@ class MainTest {
   @Test
   void noArguments_exitsWithCode2() throws Exception {
     assertEquals(2, Main.run(new String[0]));
+  }
+
+  @Test
+  void version_printsNameVersionAndCommitToStdout() throws Exception {
+    assertEquals(0, Main.run(new String[] {"--version"}));
+    // Tests run from target/classes, not from the jar, so there is no manifest to read.
+    assertEquals("eccenca-reasoner unknown (commit unknown)",
+        stdout.toString(StandardCharsets.UTF_8).trim());
+  }
+
+  @Test
+  void versionWithOtherArguments_isNotTreatedAsVersion() {
+    // Only a lone --version prints the version; otherwise it is an unknown reason argument.
+    assertThrows(IllegalArgumentException.class,
+        () -> Main.run(new String[] {"--version", "--input", "x.ttl"}));
   }
 }

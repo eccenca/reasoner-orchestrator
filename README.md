@@ -11,6 +11,7 @@ The first token selects the operation (`reason`, `explain`, or `validate-profile
 java -jar eccenca-reasoner.jar reason  --input <file> [--reasoner <name>] [options] --output <file>
 java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <mode>] [options] --explanation <file.md>
 java -jar eccenca-reasoner.jar validate-profile --input <file> [--catalog <file>] [--profile <name>]
+java -jar eccenca-reasoner.jar --version
 ```
 
 > **Backwards compatibility:** the old style with a leading `--reason` marker flag
@@ -195,3 +196,25 @@ java -jar eccenca-reasoner.jar reason --input ontology.owl --reasoner elk_emr \
 java -jar eccenca-reasoner.jar reason --input ontology.owl --reasoner hermit \
   --output reduced.owl --reduce
 ```
+
+## Versioning
+
+The version is computed from git at build time by the
+[maven-git-versioning-extension](https://github.com/qoomon/maven-git-versioning-extension)
+(configured in `.mvn/`); the `0.0.0` in `pom.xml` is only a placeholder. Release tags have the
+form `v0.0.1`:
+
+| Built from | Version |
+|---|---|
+| tag `v0.0.1` | `0.0.1` |
+| branch `develop`, after tag `v0.0.1` | `0.0.2-develop-SNAPSHOT` |
+| detached commit `abc1234`, after tag `v0.0.1` | `0.0.2-abc1234-SNAPSHOT` |
+| any branch, no tag yet | `0.0.1-<branch>-SNAPSHOT` |
+
+`java -jar eccenca-reasoner.jar --version` prints the version and the commit the jar was built
+from, e.g. `eccenca-reasoner 0.0.1 (commit 7907505…)`. To see the version Maven computes:
+`mvn help:evaluate -Dexpression=project.version -q -DforceStdout`.
+
+GitLab CI fetches all tags and passes the branch or tag being built to the extension (see
+`.gitlab-ci.yml`), since its checkout is a detached HEAD. In IntelliJ, the extension can be
+disabled for the Maven import with `-Dversioning.disable=true`.

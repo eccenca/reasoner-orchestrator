@@ -17,16 +17,29 @@ variables:
   MAVEN_ARGS: "--batch-mode --no-transfer-progress --errors"
   # Pinned so the pipeline is reproducible; matches the version used locally.
   TASK_VERSION: "v3.52.0"
+  # The project version is computed from git tags (.mvn/maven-git-versioning-extension.xml):
+  # fetch the full history and all tags, which GitLab doesn't by default.
+  GIT_DEPTH: 0
+  GIT_FETCH_EXTRA_FLAGS: "--prune --quiet --tags"
 
 # Run on merge requests and on branch pushes, but never twice for the same commit: when a
 # branch has an open MR, only the MR pipeline runs.
+#
+# CI checks out a detached HEAD, so each rule tells the git versioning extension which branch or
+# tag is being built. (Its built-in GitLab detection ignores CI_COMMIT_BRANCH.)
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      variables:
+        VERSIONING_GIT_BRANCH: $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME
     - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
       when: never
     - if: $CI_COMMIT_BRANCH
+      variables:
+        VERSIONING_GIT_BRANCH: $CI_COMMIT_BRANCH
     - if: $CI_COMMIT_TAG
+      variables:
+        VERSIONING_GIT_TAG: $CI_COMMIT_TAG
 
 check:
   stage: check

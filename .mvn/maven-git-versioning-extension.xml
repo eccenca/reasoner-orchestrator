@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Project version from git, like poetry-dynamic-versioning in the Python plugins: the version in
+  pom.xml (0.0.0) is only a placeholder.
+
+  - tag vX.Y.Z (also when the tagged commit is checked out on a branch)  -> X.Y.Z
+  - branch, e.g. develop, 3 commits after tag v0.0.1                    -> 0.0.2-develop-SNAPSHOT
+  - detached commit without branch or tag                                -> 0.0.2-abc1234-SNAPSHOT
+
+  Without any v* tag the last version counts as 0.0.0, so the next one is 0.0.1. (The next version
+  is spelled out as major.minor.patch.next: without a tag ${describe.tag.version.patch.next}
+  alone resolves to just "1".) The full commit hash is always available as
+  ${reasoner.commit} (used in the jar manifest). GitLab CI checks out a detached HEAD; the
+  extension then reads the branch or tag from CI_COMMIT_BRANCH / CI_COMMIT_TAG.
+-->
+<configuration xmlns="https://github.com/qoomon/maven-git-versioning-extension"
+               xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+               xsi:schemaLocation="https://github.com/qoomon/maven-git-versioning-extension https://qoomon.github.io/maven-git-versioning-extension/configuration-9.4.0.xsd">
+
+  <!-- Only v-prefixed release tags count; ${describe.tag.version} is the part after the v. -->
+  <describeTagPattern><![CDATA[v\d+\.\d+\.\d+.*]]></describeTagPattern>
+
+  <refs considerTagsOnBranches="true">
+    <ref type="tag">
+      <pattern><![CDATA[v(?<version>\d+\.\d+\.\d+.*)]]></pattern>
+      <version>${ref.version}</version>
+      <properties>
+        <reasoner.commit>${commit}</reasoner.commit>
+      </properties>
+    </ref>
+    <ref type="branch">
+      <pattern>.+</pattern>
+      <version>${describe.tag.version.major}.${describe.tag.version.minor}.${describe.tag.version.patch.next}-${ref.slug}-SNAPSHOT</version>
+      <properties>
+        <reasoner.commit>${commit}</reasoner.commit>
+      </properties>
+    </ref>
+  </refs>
+
+  <rev>
+    <version>${describe.tag.version.major}.${describe.tag.version.minor}.${describe.tag.version.patch.next}-${commit.short}-SNAPSHOT</version>
+    <properties>
+      <reasoner.commit>${commit}</reasoner.commit>
+    </properties>
+  </rev>
+
+</configuration>
