@@ -1,6 +1,7 @@
 package com.eccenca.reasoner;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.semanticweb.HermiT.ReasonerFactory;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.AddImport;
@@ -409,5 +410,48 @@ class ExplainOperationTest {
     IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
         () -> ExplainOperation.explain(onto, HERMIT, ExplainOperation.Mode.UNSATISFIABILITY, null, 1));
     assertTrue(e.getMessage().contains("-M inconsistency"), e.getMessage());
+  }
+
+  // --- large ontologies -------------------------------------------------------------------------
+
+  /**
+   * 300 unsatisfiable classes next to 100,000 class assertions. The explanation generator used
+   * to copy the whole ontology once per unsatisfiable class; it now works on one module for all
+   * of them, which takes a few seconds.
+   */
+  @Test
+  @Timeout(value = 20, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void unsatisfiability_manyClassesInLargeOntology_usesOneModule() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLClass c = df.getOWLClass(IRI.create(NS + "C"));
+    manager.addAxiom(onto, df.getOWLDisjointClassesAxiom(a, b));
+    for (int k = 0; k < 300; k++) {
+      OWLClass x = df.getOWLClass(IRI.create(NS + "X" + k));
+      manager.addAxiom(onto, df.getOWLSubClassOfAxiom(x, a));
+      manager.addAxiom(onto, df.getOWLSubClassOfAxiom(x, b));
+    }
+    for (int i = 0; i < 100_000; i++) {
+      manager.addAxiom(onto, df.getOWLClassAssertionAxiom(
+          c, df.getOWLNamedIndividual(IRI.create(NS + "i" + i))));
+    }
+
+    ExplainOperation.Result result = ExplainOperation.explain(
+        onto, HERMIT, ExplainOperation.Mode.UNSATISFIABILITY, null, 1);
+
+    // one "## <entailment> ##" block per unsatisfiable class
+    assertEquals(300, result.markdown.lines()
+        .filter(l -> l.startsWith("## ") && l.endsWith(" ##")).count());
+  }
+
+  @Test
+  void moduleExtractorDoesNotLogEveryAxiom() {
+    // At INFO the module extractor logs every axiom it examines: gigabytes of stderr for a
+    // large ontology, which the cmem plugin captures in memory.
+    assertFalse(org.slf4j.LoggerFactory.getLogger(
+        "uk.ac.manchester.cs.owlapi.modularity.SyntacticLocalityModuleExtractor").isInfoEnabled());
   }
 }

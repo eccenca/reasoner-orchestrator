@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Fixed
 
 - `reason` was quadratic in the number of inferred axioms: OWLAPI's `InferredOntologyGenerator.fillOntology` and the annotation-ignoring duplicate check scanned all axioms of a type for each inferred axiom (5,000 individuals with 9 inferred types each: 100 s, now 1.5 s).
+- `explain -M unsatisfiability` copied the whole ontology once per unsatisfiable class; it now explains all of them on one module (1,000 classes in a 400,000-axiom ontology: did not finish in 5 minutes, now 13 s). The explanations are the same.
+- `explain` logged every axiom examined by OWLAPI's module extractor at INFO level, gigabytes of stderr for large ontologies (which the cmem plugin reads into memory).
 
 ### Changed
 

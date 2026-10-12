@@ -30,6 +30,8 @@ import org.semanticweb.owlapi.util.BidirectionalShortFormProviderAdapter;
 import org.semanticweb.owlapi.util.ShortFormProvider;
 import org.semanticweb.owlapi.util.SimpleShortFormProvider;
 import org.slf4j.Logger;
+import uk.ac.manchester.cs.owlapi.modularity.ModuleType;
+import uk.ac.manchester.cs.owlapi.modularity.SyntacticLocalityModuleExtractor;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
@@ -145,14 +147,6 @@ public final class ExplainOperation {
     ManchesterOWLSyntaxOWLObjectRendererImpl linked = new ManchesterOWLSyntaxOWLObjectRendererImpl();
     linked.setShortFormProvider(linkProvider);
 
-    // Inconsistency needs a dedicated generator: the ordinary satisfiability-based checker
-    // refuses to answer any query once the ontology is already inconsistent (HermiT throws
-    // InconsistentOntologyException), so we use the library's inconsistency-specific factory.
-    ExplanationGenerator<OWLAxiom> generator =
-        mode == Mode.INCONSISTENCY
-            ? createInconsistencyGenerator(ontology, reasonerFactory, df)
-            : createGeneratorFactory(reasonerFactory).createExplanationGenerator(ontology);
-
     List<Explanation<OWLAxiom>> explanations = new ArrayList<>();
     switch (mode) {
       case ENTAILMENT: {
@@ -161,16 +155,34 @@ public final class ExplainOperation {
               "--axiom is required for -M entailment (the axiom to explain, in Manchester syntax)");
         }
         OWLAxiom entailment = parseAxiom(axiomExpression, ontology, sfp);
+        ExplanationGenerator<OWLAxiom> generator =
+            createGeneratorFactory(reasonerFactory).createExplanationGenerator(ontology);
         explanations.addAll(generator.getExplanations(entailment, maxExplanations));
         break;
       }
       case INCONSISTENCY: {
+        // Inconsistency needs a dedicated generator: the ordinary satisfiability-based checker
+        // refuses to answer any query once the ontology is already inconsistent (HermiT throws
+        // InconsistentOntologyException), so we use the library's inconsistency-specific factory.
+        ExplanationGenerator<OWLAxiom> generator =
+            createInconsistencyGenerator(ontology, reasonerFactory, df);
         OWLAxiom entailment = df.getOWLSubClassOfAxiom(df.getOWLThing(), df.getOWLNothing());
         explanations.addAll(generator.getExplanations(entailment, maxExplanations));
         break;
       }
       case UNSATISFIABILITY: {
-        for (OWLClass c : findUnsatisfiableClasses(ontology, reasonerFactory)) {
+        List<OWLClass> unsatisfiable = findUnsatisfiableClasses(ontology, reasonerFactory);
+        if (unsatisfiable.isEmpty()) {
+          break;
+        }
+        // The generator extracts a module per entailment, and to do so copies the ontology it
+        // was created with - for every unsatisfiable class. Create it with one module for all
+        // of them instead: a locality-based module contains every justification of the
+        // entailments over its signature, so the explanations are the same, but each per-class
+        // copy is small (minutes -> seconds for 1,000 classes in a 400,000-axiom ontology).
+        ExplanationGenerator<OWLAxiom> generator = createGeneratorFactory(reasonerFactory)
+            .createExplanationGenerator(unsatisfiabilityModule(ontology, unsatisfiable));
+        for (OWLClass c : unsatisfiable) {
           OWLAxiom entailment = df.getOWLSubClassOfAxiom(c, df.getOWLNothing());
           explanations.addAll(generator.getExplanations(entailment, maxExplanations));
         }
@@ -360,6 +372,25 @@ public final class ExplainOperation {
     @Override
     public void dispose() {
       // nothing to release
+    }
+  }
+
+  /**
+   * The STAR module (the module type the explanation library uses itself) of the imports closure
+   * for the given classes, as a standalone ontology in its own manager.
+   */
+  private static OWLOntology unsatisfiabilityModule(OWLOntology ontology,
+      List<OWLClass> classes) {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    Set<OWLAxiom> module = new SyntacticLocalityModuleExtractor(
+        manager, ontology.axioms(Imports.INCLUDED), ModuleType.STAR)
+        .extract(new HashSet<>(classes));
+    logger.info("Explaining {} unsatisfiable class(es) on a module of {} of {} axioms.",
+        classes.size(), module.size(), ontology.getAxiomCount(Imports.INCLUDED));
+    try {
+      return manager.createOntology(module);
+    } catch (OWLOntologyCreationException e) {
+      throw new IllegalStateException("Could not create the module ontology", e);
     }
   }
 

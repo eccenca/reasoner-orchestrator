@@ -223,6 +223,12 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <version>${maven-surefire-plugin.version}</version>
+        <configuration>
+          <!-- A test that exceeds its JUnit @Timeout fails, but its thread keeps running; kill
+               the test JVM so that a performance regression fails the build instead of hanging
+               it. The whole suite normally takes well under a minute. -->
+          <forkedProcessTimeoutInSeconds>600</forkedProcessTimeoutInSeconds>
+        </configuration>
       </plugin>
 
       <!-- Maven Shade Plugin to create uber-jar -->
