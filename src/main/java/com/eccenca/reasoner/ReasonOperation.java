@@ -117,7 +117,12 @@ public class ReasonOperation {
       logger.info("Expression materializing reasoner detected (elk_emr) - materializing expressions.");
       com.eccenca.reasoner.emr.ExpressionMaterializingReasoner emr =
           (com.eccenca.reasoner.emr.ExpressionMaterializingReasoner) reasoner;
-      emr.materializeExpressions();
+      // Classes from imported ontologies are fillers too: in the cmem plugin the input is the
+      // data graph, which imports the ontology with the actual class axioms.
+      emr.setIncludeImports(true);
+      // Only properties used in class or property axioms can occur in an inferred "p some C";
+      // properties used only between individuals would just add (classes x properties) helpers.
+      emr.materializeExpressions(tboxObjectProperties(inputOntology));
 
       for (OWLClass c : inputOntology.getClassesInSignature(Imports.INCLUDED)) {
         Set<OWLClassExpression> sces = emr.getSuperClassExpressions(c, direct);
@@ -139,6 +144,15 @@ public class ReasonOperation {
     }
 
     return inferred;
+  }
+
+  /** Object properties in the signature of the logical class and property axioms (no ABox). */
+  static Set<OWLObjectProperty> tboxObjectProperties(OWLOntology ontology) {
+    Set<OWLObjectProperty> properties = new HashSet<>();
+    ontology.logicalAxioms(Imports.INCLUDED)
+        .filter(ax -> !AxiomType.ABoxAxiomTypes.contains(ax.getAxiomType()))
+        .forEach(ax -> ax.objectPropertiesInSignature().forEach(properties::add));
+    return properties;
   }
 
   /**

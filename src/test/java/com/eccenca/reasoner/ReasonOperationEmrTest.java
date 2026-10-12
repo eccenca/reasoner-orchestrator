@@ -2,6 +2,7 @@ package com.eccenca.reasoner;
 
 import org.junit.jupiter.api.Test;
 import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.model.AddImport;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLDataFactory;
@@ -12,8 +13,10 @@ import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -93,5 +96,67 @@ class ReasonOperationEmrTest {
     assertFalse(
         output.containsAxiom(df.getOWLSubClassOfAxiom(e, df.getOWLObjectSomeValuesFrom(p, f))),
         "direct-only mode should not surface an ancestor restriction reachable only via E2");
+  }
+
+  /**
+   * In the cmem plugin the input is the data graph, which imports the ontology with the class
+   * axioms. Classes that only occur in the import must be fillers of the materialized
+   * expressions too.
+   */
+  @Test
+  void elkEmr_materializesExpressionsOverClassesFromImports() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    IRI vocabIri = IRI.create(NS + "vocab");
+    OWLOntology vocab = manager.createOntology(vocabIri);
+    OWLOntology data = manager.createOntology(IRI.create(NS + "data"));
+    manager.applyChange(new AddImport(data, df.getOWLImportsDeclaration(vocabIri)));
+
+    OWLClass a = cls(df, "A");
+    OWLClass b = cls(df, "B");
+    OWLClass c = cls(df, "C");
+    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    manager.addAxiom(vocab, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(vocab, df.getOWLSubClassOfAxiom(b, df.getOWLObjectSomeValuesFrom(p, c)));
+    manager.addAxiom(data, df.getOWLClassAssertionAxiom(
+        a, df.getOWLNamedIndividual(IRI.create(NS + "x"))));
+
+    Map<String, String> options = new HashMap<>(ReasonOperation.getDefaultOptions());
+    options.put("include-indirect", "true");
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(
+        data, ReasonerFactoryHelper.getReasonerFactory("elk_emr"), options);
+
+    assertTrue(output.containsAxiom(
+        df.getOWLSubClassOfAxiom(a, df.getOWLObjectSomeValuesFrom(p, c))),
+        "A SubClassOf p some C, with B, C and p only in the imported ontology");
+  }
+
+  /**
+   * EMR creates a helper class per class and materialized property. Properties used only
+   * between individuals can't occur in an inferred existential, so they get none.
+   */
+  @Test
+  void tboxObjectProperties_leavesOutPropertiesUsedOnlyInAssertions() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    IRI vocabIri = IRI.create(NS + "vocab");
+    OWLOntology vocab = manager.createOntology(vocabIri);
+    OWLOntology data = manager.createOntology(IRI.create(NS + "data"));
+    manager.applyChange(new AddImport(data, df.getOWLImportsDeclaration(vocabIri)));
+
+    OWLObjectProperty inClassAxiom = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    OWLObjectProperty inPropertyAxiom = df.getOWLObjectProperty(IRI.create(NS + "q"));
+    OWLObjectProperty superProperty = df.getOWLObjectProperty(IRI.create(NS + "r"));
+    OWLObjectProperty onlyInData = df.getOWLObjectProperty(IRI.create(NS + "d"));
+    manager.addAxiom(vocab, df.getOWLSubClassOfAxiom(
+        cls(df, "A"), df.getOWLObjectSomeValuesFrom(inClassAxiom, cls(df, "B"))));
+    manager.addAxiom(vocab, df.getOWLSubObjectPropertyOfAxiom(inPropertyAxiom, superProperty));
+    manager.addAxiom(data, df.getOWLObjectPropertyAssertionAxiom(onlyInData,
+        df.getOWLNamedIndividual(IRI.create(NS + "x")),
+        df.getOWLNamedIndividual(IRI.create(NS + "y"))));
+
+    assertEquals(Set.of(inClassAxiom, inPropertyAxiom, superProperty),
+        ReasonOperation.tboxObjectProperties(data));
   }
 }

@@ -186,7 +186,8 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase implements 
 			if (cachedProperties.contains(p)){
 				continue;
 			}
-			materializeExpressions(p);
+			// Not materializeExpressions(p): it flushes, i.e. reclassifies, after every property.
+			materializeExpressionsInternal(p);
 		}
 		flush();
 	}
@@ -214,8 +215,6 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase implements 
 			IRI xciri = IRI.create(baseClass.getIRI()+"__"+saveIRItoString(p.getIRI()));
 			OWLClass xc = dataFactory.getOWLClass(xciri);
 			OWLEquivalentClassesAxiom eca = dataFactory.getOWLEquivalentClassesAxiom(xc, x);
-			String lbl = p.getIRI().getShortForm()+" "+baseClass.getIRI().getShortForm();
-			manager.addAxiom(expandedOntology, dataFactory.getOWLAnnotationAssertionAxiom(xciri, dataFactory.getOWLAnnotation(dataFactory.getRDFSLabel(), dataFactory.getOWLLiteral(lbl))));
 			cxMap.put(xc, x);
 			manager.addAxiom(expandedOntology, eca);
 			manager.addAxiom(expandedOntology, dataFactory.getOWLDeclarationAxiom(xc));
