@@ -1,5 +1,6 @@
 package com.eccenca.reasoner;
 
+import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.*;
 import org.semanticweb.owlapi.model.parameters.Imports;
 import org.semanticweb.owlapi.reasoner.InferenceType;
@@ -9,8 +10,13 @@ import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Reasoner-driven transitive reduction, equivalent to what "robot reduce --reasoner X" does
@@ -38,16 +44,30 @@ public final class ReduceOperation {
    * @param reasonerFactory the reasoner factory to use for computing the direct hierarchy
    */
   public static void reduce(OWLOntology ontology, OWLReasonerFactory reasonerFactory) {
-    OWLOntologyManager manager = ontology.getOWLOntologyManager();
-    OWLReasoner reasoner = reasonerFactory.createReasoner(ontology);
+    // The candidates: asserted SubClassOf axioms between two named classes. Complex
+    // expressions and owl:Thing are left alone.
+    Map<OWLClass, List<OWLSubClassOfAxiom>> candidates = new HashMap<>();
+    ontology.axioms(AxiomType.SUBCLASS_OF)
+        .filter(ax -> !ax.getSubClass().isAnonymous() && !ax.getSuperClass().isAnonymous()
+            && !ax.getSuperClass().isOWLThing())
+        .forEach(ax -> candidates.computeIfAbsent(ax.getSubClass().asOWLClass(),
+            c -> new ArrayList<>()).add(ax));
+    if (candidates.isEmpty()) {
+      // E.g. a reason output with only class and property assertions: nothing to reduce, and
+      // building a reasoner over it would be expensive for nothing.
+      logger.info("No subClassOf axioms between named classes, nothing to reduce.");
+      return;
+    }
 
+    OWLReasoner reasoner = reasonerFactory.createReasoner(hierarchyOntology(ontology));
     try {
       reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
 
       Set<OWLSubClassOfAxiom> toRemove = new HashSet<>();
       int checked = 0;
 
-      for (OWLClass c : ontology.getClassesInSignature(Imports.INCLUDED)) {
+      for (Map.Entry<OWLClass, List<OWLSubClassOfAxiom>> entry : candidates.entrySet()) {
+        OWLClass c = entry.getKey();
         // Direct named superclasses per the reasoner, plus c's equivalent classes: an edge
         // inside an equivalence (A ⊑ B with B ⊑ A) is never a direct superclass, but removing
         // it would lose the equivalence.
@@ -57,15 +77,9 @@ public final class ReduceOperation {
         }
         directSuperClasses.addAll(reasoner.getEquivalentClasses(c).getEntities());
 
-        for (OWLSubClassOfAxiom axiom : ontology.getSubClassAxiomsForSubClass(c)) {
+        for (OWLSubClassOfAxiom axiom : entry.getValue()) {
           checked++;
-          OWLClassExpression superExpr = axiom.getSuperClass();
-          if (superExpr.isAnonymous() || superExpr.isOWLThing()) {
-            // Only reducing named-class-to-named-class edges; leave complex expressions alone.
-            continue;
-          }
-          OWLClass superClass = superExpr.asOWLClass();
-          if (!directSuperClasses.contains(superClass)) {
+          if (!directSuperClasses.contains(axiom.getSuperClass().asOWLClass())) {
             // Asserted, but the reasoner says it's not a direct superclass - i.e. it's implied
             // transitively via some other asserted edge, so it's redundant.
             logger.debug("Redundant subClassOf axiom (implied transitively): {}", axiom);
@@ -75,9 +89,30 @@ public final class ReduceOperation {
       }
 
       logger.info("Checked {} subClassOf axioms, removing {} redundant ones.", checked, toRemove.size());
-      manager.removeAxioms(ontology, toRemove);
+      ontology.getOWLOntologyManager().removeAxioms(ontology, toRemove);
     } finally {
       reasoner.dispose();
+    }
+  }
+
+  /**
+   * The ontology to compute the class hierarchy from. Assertions about individuals don't change
+   * the class hierarchy of a consistent ontology, unless class axioms refer to individuals
+   * (nominals such as {@code C EquivalentTo: {a}}). So without such references this is just
+   * the class and property axioms, which spares the reasoner all the individuals; otherwise it
+   * is the whole imports closure.
+   */
+  static OWLOntology hierarchyOntology(OWLOntology ontology) {
+    List<OWLAxiom> tbox = ontology.axioms(Imports.INCLUDED)
+        .filter(ax -> ax.isLogicalAxiom() && !AxiomType.ABoxAxiomTypes.contains(ax.getAxiomType()))
+        .collect(Collectors.toList());
+    if (tbox.stream().anyMatch(ax -> ax.individualsInSignature().findAny().isPresent())) {
+      return ontology;
+    }
+    try {
+      return OWLManager.createOWLOntologyManager().createOntology(tbox);
+    } catch (OWLOntologyCreationException e) {
+      throw new IllegalStateException("Could not create the class hierarchy ontology", e);
     }
   }
 }

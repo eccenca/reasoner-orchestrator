@@ -187,6 +187,25 @@ inverse properties or disjointness of three or more classes are written to RDF w
 - `jfact`: JFact
 - `structural`: OWLAPI's built-in structural reasoner (lightweight, no real inference)
 
+### Large ontologies and datasets
+
+Everything is held in memory: OWLAPI loads the whole imports closure, and the reasoners work in
+memory. Measured with 200,000 individuals in a 10-level class hierarchy (48 MB of N-Triples,
+1.8 million inferred class assertions, `--include-indirect` and `--reduce`):
+
+| Reasoner | Time | Peak heap |
+|---|---|---|
+| `elk` | 30 s | 1.7 GB |
+| `hermit` | 46 s | 2.4 GB |
+| `jfact` | did not finish in 5 minutes | |
+
+- `elk` and `hermit` scale about linearly with the number of individuals. `jfact` grows about
+  quadratically (5,000 individuals: 7 s, 20,000: 60 s); avoid it for large instance data.
+- `elk_emr` creates a helper class for every class and every object property used in class or
+  property axioms, so its memory grows with classes × properties: about 0.7 GB for 5,000 classes
+  and 40 properties, where `elk` needs 30 MB.
+- The heap is set with `-Xmx` or `-XX:MaxRAMPercentage` on the `java` command line.
+
 ## Example Usage
 
 ```

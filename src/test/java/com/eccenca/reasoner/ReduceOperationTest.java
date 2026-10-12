@@ -7,13 +7,16 @@ import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLClassExpression;
 import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.model.OWLNamedIndividual;
 import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
+import org.semanticweb.owlapi.model.OWLSubClassOfAxiom;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -147,5 +150,63 @@ class ReduceOperationTest {
 
     assertTrue(onto.containsAxiom(df.getOWLSubClassOfAxiom(a, b)));
     assertTrue(onto.containsAxiom(df.getOWLSubClassOfAxiom(b, a)));
+  }
+
+  // --- what the reasoner is run on ------------------------------------------------------------
+
+  /** Counts the reasoners created, delegating to ELK. */
+  private static final class CountingFactory extends ElkReasonerFactory {
+    int created = 0;
+
+    @Override
+    public org.semanticweb.elk.owlapi.ElkReasoner createReasoner(OWLOntology ontology) {
+      created++;
+      return super.createReasoner(ontology);
+    }
+  }
+
+  @Test
+  void withoutSubClassAxiomsBetweenNamedClasses_noReasonerIsCreated() throws Exception {
+    // Like a reason output with only class and property assertions.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    manager.addAxiom(onto, df.getOWLClassAssertionAxiom(
+        cls(df, "A"), df.getOWLNamedIndividual(IRI.create(NS + "x"))));
+    int before = onto.getAxiomCount();
+
+    CountingFactory factory = new CountingFactory();
+    ReduceOperation.reduce(onto, factory);
+
+    assertEquals(0, factory.created);
+    assertEquals(before, onto.getAxiomCount());
+  }
+
+  @Test
+  void hierarchyOntology_leavesOutAssertions() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLSubClassOfAxiom aSubB = df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B"));
+    manager.addAxiom(onto, aSubB);
+    manager.addAxiom(onto, df.getOWLClassAssertionAxiom(
+        cls(df, "A"), df.getOWLNamedIndividual(IRI.create(NS + "x"))));
+
+    OWLOntology hierarchy = ReduceOperation.hierarchyOntology(onto);
+
+    assertEquals(java.util.Set.of(aSubB), hierarchy.getAxioms());
+  }
+
+  @Test
+  void hierarchyOntology_withNominals_isTheWholeOntology() throws Exception {
+    // C EquivalentTo: {a} plus "a Type: D" entails C SubClassOf D: here the assertion matters.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLNamedIndividual a = df.getOWLNamedIndividual(IRI.create(NS + "a"));
+    manager.addAxiom(onto, df.getOWLEquivalentClassesAxiom(cls(df, "C"), df.getOWLObjectOneOf(a)));
+    manager.addAxiom(onto, df.getOWLClassAssertionAxiom(cls(df, "D"), a));
+
+    assertSame(onto, ReduceOperation.hierarchyOntology(onto));
   }
 }

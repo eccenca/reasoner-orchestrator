@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Changed
 
+- `--reduce` skips the reasoner when the output has no SubClassOf axioms between named classes (e.g. only class and property assertions), and otherwise computes the class hierarchy without the individuals, unless class axioms refer to individuals. It used to build a reasoner over the whole output (JFact, 20,000 individuals: 25 of 60 s).
 - The output is streamed to the file instead of being built in memory first, which roughly halves the peak memory for large outputs.
 - `--skolemize` keeps only the triples involving blank nodes in memory; it writes a temporary N-Triples file next to the output and reads it twice.
 
