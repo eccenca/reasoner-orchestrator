@@ -7,7 +7,6 @@ import org.semanticweb.owlapi.model.parameters.AxiomAnnotations;
 import org.semanticweb.owlapi.model.parameters.Imports;
 import org.semanticweb.owlapi.reasoner.*;
 import org.semanticweb.owlapi.util.InferredAxiomGenerator;
-import org.semanticweb.owlapi.util.InferredOntologyGenerator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,17 +49,14 @@ public class ReasonOperation {
     try {
       List<InferredAxiomGenerator<? extends OWLAxiom>> gens = getInferredAxiomGenerators(options);
 
-      // Materialize inferred axioms (including EMR expressions if applicable) into a
-      // scratch ontology using the input's own manager, then filter + copy into a
-      // brand new, independent ontology.
-      OWLOntology scratch = getInferredAxioms(inputOntology, reasoner, gens, options);
+      // Collect the inferred axioms (including EMR expressions if applicable), then filter
+      // them into a brand new, independent ontology.
+      Set<OWLAxiom> inferred = getInferredAxioms(inputOntology, reasoner, gens, options);
 
       OWLOntology newOntology = createOutputOntology(inputOntology);
-      copyFilteredAxioms(inputOntology, scratch, newOntology, options);
+      copyFilteredAxioms(inputOntology, inferred, newOntology, options);
+      inferred.clear();
       addMissingDeclarations(inputOntology, newOntology);
-
-      // Clean up the scratch ontology so it doesn't linger in the input's manager.
-      inputOntology.getOWLOntologyManager().removeOntology(scratch);
 
       logger.info("Output ontology has {} inferred axioms.", newOntology.getAxiomCount());
       return newOntology;
@@ -90,20 +86,32 @@ public class ReasonOperation {
     }
 
   /**
-   * Run the reasoner-driven InferredOntologyGenerator (plus EMR expression materialization
-   * if the reasoner supports it) into a scratch ontology living in the input's own manager.
+   * Run the axiom generators against the reasoner (plus EMR expression materialization if the
+   * reasoner supports it) and collect the inferred axioms in a set.
+   *
+   * This deliberately doesn't use OWLAPI's InferredOntologyGenerator.fillOntology: it adds the
+   * axioms one by one and checks each against the ontology being filled with
+   * containsAxiom(..., IGNORE_AXIOM_ANNOTATIONS), which scans all axioms of the same type. That
+   * is quadratic in the number of inferred axioms (hours for a few million class assertions).
+   * A hash set removes the duplicates in constant time; generated axioms carry no annotations.
    */
-  private static OWLOntology getInferredAxioms(OWLOntology inputOntology, OWLReasoner reasoner,
-      List<InferredAxiomGenerator<? extends OWLAxiom>> gens, Map<String, String> options)
-      throws OWLOntologyCreationException {
+  private static Set<OWLAxiom> getInferredAxioms(OWLOntology inputOntology, OWLReasoner reasoner,
+      List<InferredAxiomGenerator<? extends OWLAxiom>> gens, Map<String, String> options) {
 
-    OWLOntologyManager manager = inputOntology.getOWLOntologyManager();
-    OWLDataFactory dataFactory = manager.getOWLDataFactory();
+    OWLDataFactory dataFactory = inputOntology.getOWLOntologyManager().getOWLDataFactory();
     boolean direct = !OptionsHelper.optionIsTrue(options, "include-indirect");
 
-    OWLOntology scratch = manager.createOntology();
-    InferredOntologyGenerator generator = new InferredOntologyGenerator(reasoner, gens);
-    generator.fillOntology(dataFactory, scratch);
+    Set<OWLAxiom> inferred = new HashSet<>();
+    for (InferredAxiomGenerator<? extends OWLAxiom> gen : gens) {
+      try {
+        inferred.addAll(gen.createAxioms(dataFactory, reasoner));
+      } catch (RuntimeException e) {
+        // Same as fillOntology: a reasoner that doesn't support a generator (e.g. ELK and
+        // property assertions) only skips that generator.
+        logger.warn("Error generating {} axioms using {}, version {}", gen.getLabel(),
+            reasoner.getReasonerName(), reasoner.getReasonerVersion(), e);
+      }
+    }
 
     if (reasoner instanceof com.eccenca.reasoner.emr.ExpressionMaterializingReasoner) {
       logger.info("Expression materializing reasoner detected (elk_emr) - materializing expressions.");
@@ -124,20 +132,20 @@ public class ReasonOperation {
           if (sce.isAnonymous() && !sce.getSignature().contains(dataFactory.getOWLThing())) {
             OWLAxiom ax = dataFactory.getOWLSubClassOfAxiom(c, sce);
             logger.debug("Adding EMR expression axiom: {}", ax);
-            manager.addAxiom(scratch, ax);
+            inferred.add(ax);
           }
         }
       }
     }
 
-    return scratch;
+    return inferred;
   }
 
   /**
-   * Copy axioms from the scratch (raw inferred) ontology into the final output ontology,
-   * applying all the exclude-* filters against the original input ontology.
+   * Copy the inferred axioms into the final output ontology, applying all the exclude-*
+   * filters against the original input ontology.
    */
-  private static void copyFilteredAxioms(OWLOntology inputOntology, OWLOntology scratch,
+  private static void copyFilteredAxioms(OWLOntology inputOntology, Set<OWLAxiom> inferred,
       OWLOntology newOntology, Map<String, String> options) {
 
     OWLOntologyManager newManager = newOntology.getOWLOntologyManager();
@@ -162,13 +170,22 @@ public class ReasonOperation {
     boolean excludeExternalEntities = OptionsHelper.optionIsTrue(options, "exclude-external-entities");
 
     Set<OWLEntity> inputSignature = inputOntology.getSignature(Imports.INCLUDED);
+    // OWLAPI's containsAxiom(..., IGNORE_AXIOM_ANNOTATIONS) scans all axioms of the type, which
+    // is quadratic over all inferred axioms. Look up exact matches by hash instead, and keep the
+    // (usually few) annotated input axioms without their annotations for the rest.
+    Set<OWLAxiom> annotatedInputAxioms = new HashSet<>();
+    if (excludeDuplicates) {
+      inputOntology.axioms(Imports.INCLUDED).filter(OWLAxiom::isAnnotated)
+          .forEach(ax -> annotatedInputAxioms.add(ax.getAxiomWithoutAnnotations()));
+    }
 
     try {
-      for (OWLAxiom axiom : scratch.getAxioms()) {
+      for (OWLAxiom axiom : inferred) {
         // Axiom equality includes annotations, so an asserted axiom carrying annotations would
         // never equal its plain inferred twin - compare with annotations ignored instead.
-        if (excludeDuplicates && inputOntology.containsAxiom(
-            axiom, Imports.INCLUDED, AxiomAnnotations.IGNORE_AXIOM_ANNOTATIONS)) {
+        if (excludeDuplicates && (inputOntology.containsAxiom(axiom, Imports.INCLUDED,
+            AxiomAnnotations.CONSIDER_AXIOM_ANNOTATIONS)
+            || annotatedInputAxioms.contains(axiom.getAxiomWithoutAnnotations()))) {
           logger.debug("Skipping duplicate axiom: {}", axiom);
           continue;
         }

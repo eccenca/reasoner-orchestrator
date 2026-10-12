@@ -13,6 +13,8 @@ import org.slf4j.LoggerFactory;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -327,38 +329,85 @@ public class IOHelper {
 
     /**
      * Render the ontology, replace its blank nodes if a skolemizer is given, clean it up if it is
-     * N-Triples (see {@link #stripOntologyHeaderTriple}) and write it to the file, gzip-compressed
+     * N-Triples (see {@link NTriplesCleanupStream}) and write it to the file, gzip-compressed
      * if the file name ends in ".gz".
      */
     private static void write(OWLOntology ontology, OWLDocumentFormat format, File outputFile,
             Skolemizer skolemizer) throws IOException {
-        ByteArrayOutputStream rendered = new ByteArrayOutputStream();
-        try {
-            ontology.getOWLOntologyManager().saveOntology(ontology, format, rendered);
-        } catch (OWLOntologyStorageException e) {
-            throw new IOException("Failed to save ontology: " + outputFile, e);
-        }
-        String content = rendered.toString(StandardCharsets.UTF_8);
+        RDFFormat rdfFormat = null;
         if (skolemizer != null) {
-            RDFFormat rdfFormat = rdfFormat(format);
+            rdfFormat = rdfFormat(format);
             if (rdfFormat == null) {
                 throw new IllegalArgumentException("Blank nodes can only be replaced in RDF "
                         + "output (N-Triples, Turtle, RDF/XML), not in " + format.getKey());
             }
-            content = skolemizer.skolemize(content, rdfFormat);
-        }
-        if (format instanceof NTriplesDocumentFormat) {
-            content = stripOntologyHeaderTriple(content);
         }
 
         File parent = outputFile.getAbsoluteFile().getParentFile();
         if (parent != null) {
             parent.mkdirs();
         }
-        try (OutputStream out = outputFile.getName().toLowerCase().endsWith(".gz")
-                ? new GZIPOutputStream(new FileOutputStream(outputFile))
-                : new FileOutputStream(outputFile)) {
-            out.write(content.getBytes(StandardCharsets.UTF_8));
+        try (OutputStream file = new BufferedOutputStream(
+                outputFile.getName().toLowerCase().endsWith(".gz")
+                        ? new GZIPOutputStream(new FileOutputStream(outputFile))
+                        : new FileOutputStream(outputFile))) {
+            if (skolemizer != null) {
+                skolemize(ontology, format, rdfFormat, skolemizer, file, outputFile);
+            } else if (format instanceof NTriplesDocumentFormat) {
+                // Streamed: the output is never held in memory as a whole.
+                try (NTriplesCleanupStream cleanup = new NTriplesCleanupStream(file)) {
+                    render(ontology, format, cleanup, outputFile);
+                }
+            } else {
+                render(ontology, format, file, outputFile);
+            }
+        }
+    }
+
+    /**
+     * Write the ontology with its blank nodes replaced (see {@link Skolemizer}). It is rendered
+     * as N-Triples into a temporary file next to the output, which the skolemizer reads twice;
+     * so only the triples involving blank nodes are held in memory, not the whole document.
+     */
+    private static void skolemize(OWLOntology ontology, OWLDocumentFormat format,
+            RDFFormat rdfFormat, Skolemizer skolemizer, OutputStream file, File outputFile)
+            throws IOException {
+        File dir = outputFile.getAbsoluteFile().getParentFile();
+        Path rendered = Files.createTempFile(dir.toPath(), ".skolemize-", ".nt");
+        try {
+            try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(rendered))) {
+                NTriplesDocumentFormat nt = new NTriplesDocumentFormat();
+                if (format instanceof RDFDocumentFormat) {
+                    nt.setAddMissingTypes(((RDFDocumentFormat) format).isAddMissingTypes());
+                }
+                render(ontology, nt, out, outputFile);
+            }
+            Map<String, String> namespaces = new LinkedHashMap<>();
+            if (format instanceof PrefixDocumentFormat) {
+                ((PrefixDocumentFormat) format).getPrefixName2PrefixMap().forEach(
+                        (prefix, namespace) -> namespaces.put(
+                                prefix.endsWith(":") ? prefix.substring(0, prefix.length() - 1)
+                                        : prefix,
+                                namespace));
+            }
+            if (format instanceof NTriplesDocumentFormat) {
+                try (NTriplesCleanupStream cleanup = new NTriplesCleanupStream(file)) {
+                    skolemizer.skolemize(rendered, cleanup, rdfFormat, namespaces);
+                }
+            } else {
+                skolemizer.skolemize(rendered, file, rdfFormat, namespaces);
+            }
+        } finally {
+            Files.deleteIfExists(rendered);
+        }
+    }
+
+    private static void render(OWLOntology ontology, OWLDocumentFormat format, OutputStream out,
+            File outputFile) throws IOException {
+        try {
+            ontology.getOWLOntologyManager().saveOntology(ontology, format, out);
+        } catch (OWLOntologyStorageException e) {
+            throw new IOException("Failed to save ontology: " + outputFile, e);
         }
     }
 
@@ -377,27 +426,72 @@ public class IOHelper {
      * filtered line by line; in Turtle or RDF/XML a line starting with "#" may be part of a
      * multi-line literal.
      */
-    private static String stripOntologyHeaderTriple(String content) {
-        List<String> kept = new ArrayList<>();
-        boolean lastWasBlank = false;
-        for (String line : content.split("\\R", -1)) {
-            if (line.contains("rdf-syntax-ns#type>") && line.contains("2002/07/owl#Ontology>")) {
-                continue;
-            }
-            if (line.trim().startsWith("#")) {
-                continue;
-            }
-            boolean isBlank = line.trim().isEmpty();
-            if (isBlank && lastWasBlank) {
-                continue;
-            }
-            kept.add(line);
-            lastWasBlank = isBlank;
+    private static final class NTriplesCleanupStream extends FilterOutputStream {
+        private final ByteArrayOutputStream line = new ByteArrayOutputStream();
+        private int pendingBlankLines = 0;
+        private boolean wroteAnything = false;
+
+        NTriplesCleanupStream(OutputStream out) {
+            super(out);
         }
-        while (!kept.isEmpty() && kept.get(kept.size() - 1).trim().isEmpty()) {
-            kept.remove(kept.size() - 1);
+
+        @Override
+        public void write(int b) throws IOException {
+            if (b == '\n') {
+                endLine();
+            } else {
+                line.write(b);
+            }
         }
-        return kept.isEmpty() ? "" : String.join("\n", kept) + "\n";
+
+        @Override
+        public void write(byte[] b, int off, int len) throws IOException {
+            int start = off;
+            for (int i = off; i < off + len; i++) {
+                if (b[i] == '\n') {
+                    line.write(b, start, i - start);
+                    endLine();
+                    start = i + 1;
+                }
+            }
+            line.write(b, start, off + len - start);
+        }
+
+        private void endLine() throws IOException {
+            String text = line.toString(StandardCharsets.UTF_8);
+            line.reset();
+            if (text.endsWith("\r")) {
+                text = text.substring(0, text.length() - 1);
+            }
+            String trimmed = text.trim();
+            if (text.contains("rdf-syntax-ns#type>") && text.contains("2002/07/owl#Ontology>")) {
+                return;
+            }
+            if (trimmed.startsWith("#")) {
+                return;
+            }
+            if (trimmed.isEmpty()) {
+                // Written only if a non-blank line follows (at most one, never at the end).
+                pendingBlankLines = wroteAnything ? 1 : pendingBlankLines;
+                return;
+            }
+            if (pendingBlankLines > 0) {
+                out.write('\n');
+                pendingBlankLines = 0;
+            }
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            out.write('\n');
+            wroteAnything = true;
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (line.size() > 0) {
+                endLine();
+            }
+            flush();
+            // The underlying file stream is closed by the caller.
+        }
     }
 
     /** The RDF4J format matching an OWLAPI RDF format, or null for non-RDF formats. */

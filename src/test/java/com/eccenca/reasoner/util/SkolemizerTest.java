@@ -13,10 +13,15 @@ import org.eclipse.rdf4j.model.util.Models;
 import org.eclipse.rdf4j.rio.RDFFormat;
 import org.eclipse.rdf4j.rio.Rio;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.io.ByteArrayOutputStream;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -178,18 +183,57 @@ class SkolemizerTest {
 
   // --- serialized documents ---------------------------------------------------------------------
 
+  // --- streaming two-pass variant -------------------------------------------------------------
+
+  @TempDir
+  Path tmp;
+
+  /** Streams the N-Triples through the two-pass skolemizer and parses the result. */
+  private Model streamed(Skolemizer skolemizer, String nt, RDFFormat format) throws Exception {
+    Path in = tmp.resolve("in.nt");
+    Files.writeString(in, nt);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    skolemizer.skolemize(in, out, format, Map.of("owl", OWL));
+    String document = out.toString(StandardCharsets.UTF_8);
+    assertFalse(document.contains("_:"), document);
+    return Rio.parse(new StringReader(document), "", format);
+  }
+
   @ParameterizedTest
   @EnumSource(names = {"NTRIPLES", "TURTLE", "RDFXML"}, value = Format.class)
-  void documentRoundTrip_preservesTheGraph(Format format) throws Exception {
-    Model original = parse(TWO_RESTRICTIONS);
-    java.io.StringWriter in = new java.io.StringWriter();
-    Rio.write(original, in, format.rdf);
+  void streaming_givesTheSameGraphAsTheModelVariant(Format format) throws Exception {
+    String nested = TWO_RESTRICTIONS + String.join("\n",
+        "<http://ex.org/E> <http://www.w3.org/2000/01/rdf-schema#subClassOf> _:n .",
+        "_:n <" + OWL + "someValuesFrom> _:m .",
+        "_:m <" + OWL + "intersectionOf> _:l1 .",
+        "_:l1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://ex.org/B> .",
+        "_:l1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> "
+            + "<http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .",
+        "<http://ex.org/plain> <http://ex.org/p> \"no blank node\" .",
+        "");
+    Skolemizer skolemizer = new Skolemizer("https://ns.example.org/.well-known/genid/", "g");
 
-    String out = new Skolemizer(null, null).skolemize(in.toString(), format.rdf);
+    Model expected = skolemizer.skolemize(parse(nested));
+    // Identical IRIs, not just an isomorphic graph: the result contains no blank nodes.
+    assertEquals(expected, streamed(skolemizer, nested, format.rdf));
+  }
 
-    Model reparsed = Rio.parse(new StringReader(out), "", format.rdf);
-    assertFalse(out.contains("_:"), out);
-    assertTrue(Models.isomorphic(original, deskolemize(reparsed, Skolemizer.DEFAULT_BASE)));
+  @Test
+  void streaming_writesMergedTriplesOnce() throws Exception {
+    String twice = TWO_RESTRICTIONS.replace("<http://ex.org/C>", "<http://ex.org/A>");
+    Path in = tmp.resolve("in.nt");
+    Files.writeString(in, twice);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    new Skolemizer(null, null).skolemize(in, out, RDFFormat.NTRIPLES, Map.of());
+    long lines = out.toString(StandardCharsets.UTF_8).lines().filter(l -> !l.isBlank()).count();
+    assertEquals(4, lines, "the two copies of the restriction collapse into one");
+  }
+
+  @Test
+  void streaming_cycle_keepsAllTriples() throws Exception {
+    String cycle = "_:a <http://ex.org/knows> _:b .\n_:b <http://ex.org/knows> _:a .\n";
+    Model result = streamed(new Skolemizer(null, null), cycle, RDFFormat.NTRIPLES);
+    assertTrue(Models.isomorphic(parse(cycle), deskolemize(result, Skolemizer.DEFAULT_BASE)));
   }
 
   enum Format {

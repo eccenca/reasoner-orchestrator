@@ -1,6 +1,7 @@
 package com.eccenca.reasoner.util;
 
 import org.eclipse.rdf4j.model.BNode;
+import org.eclipse.rdf4j.model.IRI;
 import org.eclipse.rdf4j.model.Model;
 import org.eclipse.rdf4j.model.Resource;
 import org.eclipse.rdf4j.model.Statement;
@@ -9,16 +10,24 @@ import org.eclipse.rdf4j.model.ValueFactory;
 import org.eclipse.rdf4j.model.impl.LinkedHashModel;
 import org.eclipse.rdf4j.model.impl.SimpleValueFactory;
 import org.eclipse.rdf4j.rio.RDFFormat;
+import org.eclipse.rdf4j.rio.RDFHandler;
+import org.eclipse.rdf4j.rio.RDFParser;
+import org.eclipse.rdf4j.rio.RDFWriter;
 import org.eclipse.rdf4j.rio.Rio;
+import org.eclipse.rdf4j.rio.helpers.AbstractRDFHandler;
+import org.eclipse.rdf4j.rio.helpers.BasicParserSettings;
 import org.eclipse.rdf4j.rio.helpers.NTriplesUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
-import java.io.StringReader;
-import java.io.StringWriter;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -72,6 +81,8 @@ public final class Skolemizer {
   /** Version prefix of the hashed names; bump it if the canonical form ever changes. */
   private static final String VERSION = "v1";
 
+  private static final ValueFactory VF = SimpleValueFactory.getInstance();
+
   private final String base;
   private final String scope;
 
@@ -101,23 +112,96 @@ public final class Skolemizer {
         + "https://example.org/.well-known/genid/)");
   }
 
-  /** Parse an RDF document, replace its blank nodes and serialize it in the same format. */
-  public String skolemize(String document, RDFFormat format) throws IOException {
-    Model model = Rio.parse(new StringReader(document), "", format);
-    Model result = skolemize(model);
-    StringWriter out = new StringWriter();
-    Rio.write(result, out, format);
-    return out.toString();
-  }
-
   /** A copy of the model in which every blank node is replaced by its skolem IRI. */
   public Model skolemize(Model model) {
-    return new Hashing(model).run();
+    Map<BNode, IRI> iris = iris(model);
+    Model result = new LinkedHashModel();
+    model.getNamespaces().forEach(result::setNamespace);
+    for (Statement st : model) {
+      result.add(replace(st, iris));
+    }
+    return result;
   }
 
-  /** The per-model state of one skolemization run. */
+  /**
+   * Read an N-Triples file and write it in the given format with its blank nodes replaced,
+   * without holding the document in memory: the file is read twice, and only the triples
+   * involving a blank node are kept (they are all the IRIs depend on). The result is the same
+   * as {@link #skolemize(Model)}.
+   *
+   * @param ntriples the document, read twice
+   * @param out receives the result
+   * @param format the output format
+   * @param namespaces prefix -> namespace, for formats that use prefixes
+   */
+  public void skolemize(Path ntriples, OutputStream out, RDFFormat format,
+      Map<String, String> namespaces) throws IOException {
+    // Pass 1: the triples with a blank node, enough to compute every IRI.
+    List<Statement> blankNodeStatements = new ArrayList<>();
+    parse(ntriples, new AbstractRDFHandler() {
+      @Override
+      public void handleStatement(Statement st) {
+        if (st.getSubject() instanceof BNode || st.getObject() instanceof BNode) {
+          blankNodeStatements.add(st);
+        }
+      }
+    });
+    Map<BNode, IRI> iris = iris(blankNodeStatements);
+    blankNodeStatements.clear();
+
+    // Pass 2: every triple, blank nodes replaced, streamed to the writer. Blank nodes that got
+    // the same IRI produce the same triples; write those only once.
+    Set<Statement> replacedWritten = new HashSet<>();
+    RDFWriter writer = Rio.createWriter(format, out);
+    writer.startRDF();
+    namespaces.forEach(writer::handleNamespace);
+    parse(ntriples, new AbstractRDFHandler() {
+      @Override
+      public void handleStatement(Statement st) {
+        if (st.getSubject() instanceof BNode || st.getObject() instanceof BNode) {
+          Statement replaced = replace(st, iris);
+          if (replacedWritten.add(replaced)) {
+            writer.handleStatement(replaced);
+          }
+        } else {
+          writer.handleStatement(st);
+        }
+      }
+    });
+    writer.endRDF();
+  }
+
+  private static void parse(Path ntriples, RDFHandler handler) throws IOException {
+    RDFParser parser = Rio.createParser(RDFFormat.NTRIPLES);
+    // Both passes must see the same blank nodes for the same labels.
+    parser.getParserConfig().set(BasicParserSettings.PRESERVE_BNODE_IDS, true);
+    parser.setRDFHandler(handler);
+    try (InputStream in = new BufferedInputStream(Files.newInputStream(ntriples))) {
+      parser.parse(in, "");
+    }
+  }
+
+  private static Statement replace(Statement st, Map<BNode, IRI> iris) {
+    Resource subject = st.getSubject() instanceof BNode
+        ? iris.get(st.getSubject())
+        : st.getSubject();
+    Value object = st.getObject() instanceof BNode ? iris.get(st.getObject()) : st.getObject();
+    return VF.createStatement(subject, st.getPredicate(), object);
+  }
+
+  /** The skolem IRI of every blank node in the statements (other statements are ignored). */
+  private Map<BNode, IRI> iris(Iterable<Statement> statements) {
+    Map<BNode, String> ids = new Hashing(statements).run();
+    Map<BNode, IRI> iris = new HashMap<>();
+    ids.forEach((node, id) -> iris.put(node, VF.createIRI(base + id)));
+    return iris;
+  }
+
+  /**
+   * Computes the ids of the blank nodes in a set of statements. Only statements with a blank
+   * node as subject or object are used.
+   */
   private final class Hashing {
-    private final Model model;
     private final Map<BNode, List<Statement>> outgoing = new HashMap<>();
     private final Map<BNode, List<Statement>> incoming = new HashMap<>();
     private final Map<BNode, String> content = new HashMap<>();
@@ -126,9 +210,8 @@ public final class Skolemizer {
     private final Set<BNode> visitingIds = new HashSet<>();
     private final Set<BNode> cyclic = new HashSet<>();
 
-    Hashing(Model model) {
-      this.model = model;
-      for (Statement st : model) {
+    Hashing(Iterable<Statement> statements) {
+      for (Statement st : statements) {
         if (st.getSubject() instanceof BNode) {
           outgoing.computeIfAbsent((BNode) st.getSubject(), k -> new ArrayList<>()).add(st);
         }
@@ -138,7 +221,8 @@ public final class Skolemizer {
       }
     }
 
-    Model run() {
+    /** Id (UUID string) of every blank node. */
+    Map<BNode, String> run() {
       Set<BNode> nodes = new HashSet<>(outgoing.keySet());
       nodes.addAll(incoming.keySet());
       for (BNode node : nodes) {
@@ -148,24 +232,7 @@ public final class Skolemizer {
         logger.warn("{} blank node(s) are part of a reference cycle and got random UUIDs.",
             cyclic.size());
       }
-
-      ValueFactory vf = SimpleValueFactory.getInstance();
-      Model result = new LinkedHashModel();
-      model.getNamespaces().forEach(result::setNamespace);
-      for (Statement st : model) {
-        result.add(
-            (Resource) replace(st.getSubject(), vf),
-            st.getPredicate(),
-            replace(st.getObject(), vf));
-      }
-      return result;
-    }
-
-    private Value replace(Value value, ValueFactory vf) {
-      if (value instanceof BNode) {
-        return vf.createIRI(base + ids.get(value));
-      }
-      return value;
+      return ids;
     }
 
     /** Canonical content of a node: its outgoing triples, nested blank nodes by content. */

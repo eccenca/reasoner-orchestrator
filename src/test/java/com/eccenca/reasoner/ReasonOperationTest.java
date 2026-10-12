@@ -1,6 +1,7 @@
 package com.eccenca.reasoner;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.semanticweb.elk.owlapi.ElkReasonerFactory;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.AxiomType;
@@ -398,5 +399,37 @@ class ReasonOperationTest {
     assertTrue(output.containsAxiom(df.getOWLSubClassOfAxiom(c, df.getOWLNothing())));
     assertFalse(output.containsAxiom(df.getOWLSubClassOfAxiom(c, d)),
         "an unsatisfiable class must not be listed under every other class");
+  }
+
+  // --- performance: collecting the inferred axioms must stay linear -------------------------
+
+  /**
+   * 3,000 individuals in a 10-class chain give 27,000 inferred class assertions. Collecting
+   * them used to be quadratic (OWLAPI's InferredOntologyGenerator.fillOntology and an
+   * annotation-ignoring duplicate check both scanned all axioms of a type per axiom): about
+   * 100 seconds for 5,000 individuals. Linear, this takes well under a second.
+   */
+  @Test
+  @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void includeIndirect_manyClassAssertions_scalesLinearly() throws Exception {
+    int individuals = 3_000;
+    int depth = 10;
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+    for (int d = 0; d + 1 < depth; d++) {
+      manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "C" + d), cls(df, "C" + (d + 1))));
+    }
+    for (int i = 0; i < individuals; i++) {
+      manager.addAxiom(input, df.getOWLClassAssertionAxiom(
+          cls(df, "C0"), df.getOWLNamedIndividual(IRI.create(NS + "i" + i))));
+    }
+    Map<String, String> options = optionsWith("axiom-generators", "classassertion");
+    options.put("include-indirect", "true");
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(input, REASONER_FACTORY, options);
+
+    // C1..C9 for every individual; C0 is asserted (a duplicate), owl:Thing excluded
+    assertEquals(individuals * (depth - 1), output.getAxiomCount(AxiomType.CLASS_ASSERTION));
   }
 }
