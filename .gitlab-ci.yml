@@ -73,6 +73,7 @@ check:
     when: always # keep the test report even (especially) when the gate fails
     paths:
       - target/eccenca-reasoner.jar
+      - target/eccenca-reasoner.cdx.json
     reports:
       junit: target/surefire-reports/TEST-*.xml
     expire_in: 1 week

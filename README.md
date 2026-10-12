@@ -240,3 +240,19 @@ from, e.g. `eccenca-reasoner 0.0.1 (commit 7907505…)`. To see the version Mave
 GitLab CI fetches all tags and passes the branch or tag being built to the extension (see
 `.gitlab-ci.yml`), since its checkout is a detached HEAD. In IntelliJ, the extension can be
 disabled for the Maven import with `-Dversioning.disable=true`.
+
+## Software bill of materials
+
+`mvn package` also writes a [CycloneDX](https://cyclonedx.org/) SBOM of the libraries bundled in
+the jar to `target/eccenca-reasoner.cdx.json`. The jar is shaded: it keeps only the Maven metadata
+(`META-INF/maven/…/pom.properties`) the libraries were published with, so a vulnerability scan of
+the jar misses libraries published without it (e.g. trove4j, xz, woodstox-core-asl). The SBOM
+lists all of them with their exact versions. `task check:trivy` scans both the jar and the SBOM:
+
+```shell
+trivy rootfs --scanners vuln target/eccenca-reasoner.jar
+trivy sbom target/eccenca-reasoner.cdx.json
+```
+
+Wherever the jar is shipped (e.g. in the cmem plugin), ship the SBOM from the same build with it
+and replace both together.

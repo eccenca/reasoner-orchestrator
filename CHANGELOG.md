@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- `mvn package` writes a CycloneDX SBOM of the bundled libraries (`target/eccenca-reasoner.cdx.json`), which `task check:trivy` scans as well: libraries without Maven metadata are invisible to a scan of the shaded jar.
+
 ## [0.0.2] 2026-10-12
 
 ### Fixed

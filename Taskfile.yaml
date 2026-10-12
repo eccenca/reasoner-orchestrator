@@ -77,11 +77,15 @@ tasks:
       - mvn verify
 
   check:trivy:
-    desc: Scan built jar for vulnerabilities
+    desc: Scan built jar and its SBOM for vulnerabilities
     deps: [tool:trivy]
     cmds:
-      - test -f target/eccenca-reasoner.jar || task build
+      - test -f target/eccenca-reasoner.jar -a -f target/eccenca-reasoner.cdx.json || task build
       - '{{.TRIVY_BIN}} --cache-dir ./.trivy-cache rootfs --scanners vuln target/eccenca-reasoner.jar'
+      # The jar is shaded: libraries without Maven metadata (e.g. trove4j, xz, woodstox-core-asl)
+      # are invisible to the jar scan. eccenca-reasoner.cdx.json is the CycloneDX SBOM generated
+      # by the same build and lists all bundled libraries.
+      - '{{.TRIVY_BIN}} --cache-dir ./.trivy-cache sbom target/eccenca-reasoner.cdx.json'
 
   check:
     desc: Run all checks

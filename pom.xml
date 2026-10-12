@@ -37,6 +37,7 @@
     <!-- Plugin versions -->
     <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
     <maven-shade-plugin.version>3.6.2</maven-shade-plugin.version>
+    <cyclonedx-maven-plugin.version>2.9.3</cyclonedx-maven-plugin.version>
     <maven-surefire-plugin.version>3.6.0</maven-surefire-plugin.version>
   </properties>
 
@@ -267,6 +268,30 @@
                   </excludes>
                 </filter>
               </filters>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <!-- CycloneDX SBOM of the libraries bundled in the jar: target/eccenca-reasoner.cdx.json.
+           The shaded jar keeps only the Maven metadata (pom.properties) the libraries were
+           published with; libraries without it are invisible to a vulnerability scan of the jar,
+           but are listed in the SBOM. -->
+      <plugin>
+        <groupId>org.cyclonedx</groupId>
+        <artifactId>cyclonedx-maven-plugin</artifactId>
+        <version>${cyclonedx-maven-plugin.version}</version>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals>
+              <goal>makeBom</goal>
+            </goals>
+            <configuration>
+              <outputName>eccenca-reasoner.cdx</outputName>
+              <outputFormat>json</outputFormat>
+              <includeTestScope>false</includeTestScope>
+              <skipAttach>true</skipAttach>
             </configuration>
           </execution>
         </executions>
