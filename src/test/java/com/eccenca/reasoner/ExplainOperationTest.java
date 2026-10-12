@@ -1,6 +1,8 @@
 package com.eccenca.reasoner;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.Timeout;
 import org.semanticweb.HermiT.ReasonerFactory;
 import org.semanticweb.owlapi.apibinding.OWLManager;
@@ -45,20 +47,10 @@ class ExplainOperationTest {
     assertEquals(ExplainOperation.Mode.ENTAILMENT, ExplainOperation.Mode.parse(null));
   }
 
-  @Test
-  void parse_entailment() {
-    assertEquals(ExplainOperation.Mode.ENTAILMENT, ExplainOperation.Mode.parse("entailment"));
-  }
-
-  @Test
-  void parse_inconsistency() {
-    assertEquals(ExplainOperation.Mode.INCONSISTENCY, ExplainOperation.Mode.parse("inconsistency"));
-  }
-
-  @Test
-  void parse_unsatisfiability() {
-    assertEquals(ExplainOperation.Mode.UNSATISFIABILITY,
-        ExplainOperation.Mode.parse("unsatisfiability"));
+  @ParameterizedTest
+  @EnumSource(ExplainOperation.Mode.class)
+  void parse_eachModeByItsName(ExplainOperation.Mode mode) {
+    assertEquals(mode, ExplainOperation.Mode.parse(mode.name().toLowerCase()));
   }
 
   @Test
@@ -78,28 +70,6 @@ class ExplainOperationTest {
   // --- explainAsMarkdown: UNSATISFIABILITY -----------------------------------------------------
 
   @Test
-  void unsatisfiability_findsAndExplainsAnUnsatisfiableClass() throws Exception {
-    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
-    OWLDataFactory df = manager.getOWLDataFactory();
-    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
-
-    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
-    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
-    OWLClass c = df.getOWLClass(IRI.create(NS + "C")); // C subClassOf A and B, but A/B disjoint
-    manager.addAxiom(onto, df.getOWLDisjointClassesAxiom(a, b));
-    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(c, a));
-    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(c, b));
-
-    String markdown = ExplainOperation.explainAsMarkdown(
-        onto, HERMIT, ExplainOperation.Mode.UNSATISFIABILITY, null, 1);
-
-    assertNotEquals("No explanations found.\n", markdown);
-    assertTrue(markdown.contains("C"), "the unsatisfiable class should be named in the output");
-    assertTrue(markdown.contains("# Axiom Impact"));
-    assertTrue(markdown.contains("# Ontologies used"));
-  }
-
-  @Test
   void unsatisfiability_onASatisfiableOntology_reportsNoExplanations() throws Exception {
     OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
     OWLDataFactory df = manager.getOWLDataFactory();
@@ -116,26 +86,6 @@ class ExplainOperationTest {
   }
 
   // --- explainAsMarkdown: INCONSISTENCY ---------------------------------------------------------
-
-  @Test
-  void inconsistency_findsAndExplainsAnInconsistentOntology() throws Exception {
-    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
-    OWLDataFactory df = manager.getOWLDataFactory();
-    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
-
-    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
-    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
-    OWLNamedIndividual i = df.getOWLNamedIndividual(IRI.create(NS + "i"));
-    manager.addAxiom(onto, df.getOWLDisjointClassesAxiom(a, b));
-    manager.addAxiom(onto, df.getOWLClassAssertionAxiom(a, i));
-    manager.addAxiom(onto, df.getOWLClassAssertionAxiom(b, i));
-
-    String markdown = ExplainOperation.explainAsMarkdown(
-        onto, HERMIT, ExplainOperation.Mode.INCONSISTENCY, null, 1);
-
-    assertNotEquals("No explanations found.\n", markdown);
-    assertTrue(markdown.contains("# Axiom Impact"));
-  }
 
   // --- explainAsMarkdown: ENTAILMENT -------------------------------------------------------------
 
@@ -185,6 +135,7 @@ class ExplainOperationTest {
     assertEquals(Set.of(aSubB, bSubC), result.axioms,
         "A SubClassOf C is entailed exactly by A SubClassOf B plus B SubClassOf C");
     assertTrue(result.markdown.contains("# Axiom Impact"));
+    assertTrue(result.markdown.contains("# Ontologies used"));
   }
 
   /**

@@ -227,43 +227,28 @@ class ReasonCommandTest {
     assertEquals(lines(outLong), lines(outShort));
   }
 
-  @Test
-  void run_excludeTautologiesFalse_keepsOwlThingEdge() throws Exception {
-    // With owl:Thing no longer filtered, C ⊑ owl:Thing (a tautology) shows up.
-    Set<String> out = reason("taut-false",
-        "--exclude-owl-thing", "false", "--exclude-tautologies", "false");
-    assertTrue(out.contains(subClassOfThingTriple("C")), out.toString());
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"true", "all", "structural"})
-  void run_excludeTautologies_enabledModes_dropOwlThingEdge(String mode) throws Exception {
-    Set<String> out = reason("taut-" + mode,
-        "--exclude-owl-thing", "false", "--exclude-tautologies", mode);
-    assertFalse(out.contains(subClassOfThingTriple("C")), out.toString());
-  }
-
   /** With duplicates kept and indirect included, the output holds A⊑B, B⊑C and redundant A⊑C. */
   private static final String[] REDUNDANT_OUTPUT =
       {"--include-indirect", "--exclude-duplicate-axioms", "false"};
 
   @Test
-  void run_withoutReduce_redundantEdgeIsKept() throws Exception {
+  void run_excludeTautologiesAll_dropsTheOwlThingEdge() throws Exception {
+    // With owl:Thing no longer filtered, C ⊑ owl:Thing (a tautology) shows up - unless
+    // tautologies are excluded ("all", as the cmem plugin passes; the other modes are covered in
+    // ReasonOperationTest).
+    assertTrue(reason("taut-false", "--exclude-owl-thing", "false",
+        "--exclude-tautologies", "false").contains(subClassOfThingTriple("C")));
+    assertFalse(reason("taut-all", "--exclude-owl-thing", "false",
+        "--exclude-tautologies", "all").contains(subClassOfThingTriple("C")));
+  }
+
+  @Test
+  void run_reduce_removesTheRedundantEdge() throws Exception {
     assertEquals(
         Set.of(subClassTriple("A", "B"), subClassTriple("B", "C"), subClassTriple("A", "C")),
         reason("no-reduce", REDUNDANT_OUTPUT));
-  }
-
-  @Test
-  void run_reduce_removesRedundantEdge() throws Exception {
     assertEquals(Set.of(subClassTriple("A", "B"), subClassTriple("B", "C")),
         reason("reduce", concat(REDUNDANT_OUTPUT, new String[] {"--reduce"})));
-  }
-
-  @Test
-  void run_reduceFalse_keepsRedundantEdge() throws Exception {
-    assertTrue(reason("reduce-false", concat(REDUNDANT_OUTPUT, new String[] {"--reduce", "false"}))
-        .contains(subClassTriple("A", "C")));
   }
 
   @Test

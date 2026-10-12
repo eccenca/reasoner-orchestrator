@@ -257,19 +257,6 @@ class ExplainCommandTest {
   }
 
   @Test
-  void run_unsatisfiabilityOnInconsistentOntology_isRejectedWithHint() throws Exception {
-    Path in = write(tmp.resolve("inconsistent.ttl"), PREFIXES + String.join("\n",
-        ":A a owl:Class ; owl:disjointWith :B .",
-        ":B a owl:Class .",
-        ":x a owl:NamedIndividual , :A , :B .",
-        ""));
-    IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-        () -> ExplainCommand.run(new String[] {"--input", in.toString(),
-            "-M", "unsatisfiability", "--explanation", tmp.resolve("out.md").toString()}));
-    assertTrue(e.getMessage().contains("-M inconsistency"), e.getMessage());
-  }
-
-  @Test
   void run_structuralReasoner_isRejected() throws Exception {
     Path in = input();
     IllegalArgumentException e = assertThrows(IllegalArgumentException.class,

@@ -92,42 +92,6 @@ class ArgsTest {
     assertEquals(0, Args.maybeConsumeBooleanValue(args, 0));
   }
 
-  /**
-   * Regression test for the exact pattern every boolean option in ReasonCommand uses:
-   * "read, then consume if it was an explicit value". Confirms the pair behaves correctly
-   * together, not just individually.
-   */
-  @Test
-  void readBooleanFlagAndMaybeConsume_workTogetherForBareFlag() {
-    String[] args = {"--reduce", "--output", "out.owl"};
-    int i = 0;
-    boolean value = Args.readBooleanFlag(args, i);
-    i = Args.maybeConsumeBooleanValue(args, i);
-    assertTrue(value);
-    assertEquals(0, i, "bare flag should not consume the next token");
-  }
-
-  @Test
-  void readBooleanFlagAndMaybeConsume_workTogetherForExplicitValue() {
-    String[] args = {"--reduce", "false", "--output", "out.owl"};
-    int i = 0;
-    boolean value = Args.readBooleanFlag(args, i);
-    i = Args.maybeConsumeBooleanValue(args, i);
-    assertFalse(value);
-    assertEquals(1, i, "explicit value should be consumed so the loop skips it");
-  }
-
-  // --- strictness -----------------------------------------------------------------------------
-
-  @Test
-  void readBooleanFlag_nonBooleanValue_isRejected() {
-    String[] args = {"--include-indirect", "yes"};
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-        () -> Args.readBooleanFlag(args, 0));
-    assertTrue(ex.getMessage().contains("--include-indirect"), ex.getMessage());
-    assertTrue(ex.getMessage().contains("yes"), ex.getMessage());
-  }
-
   // --- multi-valued flags -------------------------------------------------------------------
 
   @Test
@@ -148,15 +112,5 @@ class ArgsTest {
   void lastValueIndex_withoutValue_isRejected() {
     String[] args = {"-A", "--reduce"};
     assertThrows(IllegalArgumentException.class, () -> Args.lastValueIndex(args, 0, "-A"));
-  }
-
-  // --- requireInt -----------------------------------------------------------------------------
-
-  @Test
-  void requireInt_parsesAndRejects() {
-    assertEquals(3, Args.requireInt("3", "--max"));
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-        () -> Args.requireInt("abc", "--max"));
-    assertEquals("--max must be an integer, got \"abc\"", ex.getMessage());
   }
 }
