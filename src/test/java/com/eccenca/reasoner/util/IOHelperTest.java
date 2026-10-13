@@ -7,6 +7,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLClass;
+import org.semanticweb.owlapi.model.OWLClassExpression;
 import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
@@ -332,5 +333,31 @@ class IOHelperTest {
     assertTrue(reloaded.containsAxiom(rdf.getOWLAnnotationAssertionAxiom(cls(rdf, "A").getIRI(),
         rdf.getOWLAnnotation(rdf.getRDFSComment(), rdf.getOWLLiteral(comment)))),
         Files.readString(out));
+  }
+
+  @Test
+  void rdfOutput_givesEachAxiomItsOwnBlankNodes() throws Exception {
+    // One restriction object in two axioms (as elk_emr materializes them) must not become one
+    // blank node shared by both, which OWL 2's mapping to RDF does not allow.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClassExpression someC = df.getOWLObjectSomeValuesFrom(
+        df.getOWLObjectProperty(IRI.create(NS + "p")), cls(df, "C"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "A"), someC));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "B"), someC));
+    Path out = tmp.resolve("unshared.nt");
+
+    IOHelper.saveOntology(onto, out.toString());
+
+    long restrictions = Files.readAllLines(out).stream()
+        .filter(line -> line.contains(OWL + "someValuesFrom>"))
+        .map(line -> line.substring(0, line.indexOf(' ')))
+        .distinct()
+        .count();
+    assertEquals(2, restrictions);
+    OWLOntology reloaded = IOHelper.loadOntology(out.toString());
+    assertTrue(reloaded.containsAxiom(df.getOWLSubClassOfAxiom(cls(df, "A"), someC)));
+    assertTrue(reloaded.containsAxiom(df.getOWLSubClassOfAxiom(cls(df, "B"), someC)));
   }
 }

@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Changed
+
+- `--reduce` also removes redundant anonymous superclasses, as ROBOT's `reduce` does, e.g. the existential restrictions of `--reasoner elk_emr`: an inferred `A ⊑ p some B` next to `A ⊑ p some C` with `C ⊑ B`, next to `A ⊑ D` with `D ⊑ p some B`, or next to the input's `A ⊑ q some B` with `q ⊑ p`. It used to keep all of them. Named superclasses are still only redundant through another named class, so inferred classifications such as `American ⊑ CheeseyPizza` are kept.
+- `reason` declares the object and data properties the output uses, so the output can be loaded on its own: an undeclared property made a property assertion or sub-property axiom read as an annotation.
+- `explain` shows each justification as a tree, as ROBOT does: an axiom is indented under the axiom it builds on. It used to be a flat, alphabetically sorted list.
+- Each axiom of an RDF output gets its own blank nodes. Axioms sharing a class expression (e.g. the restrictions `elk_emr` infers) shared one blank node, which OWL 2's mapping to RDF does not allow.
+
+### Fixed
+
+- `--reduce` only used the output's own `SubClassOf` axioms to find redundant ones, so with `--include-indirect true` it kept inferred indirect edges like `A ⊑ C` when the input asserts `A ⊑ B` and `B ⊑ C`. It now uses the class hierarchy of the input and the output, and gives the same result as ROBOT's `reason`, `reduce` and `unmerge`.
+- `--reduce` with the `structural` reasoner removed nothing: that reasoner considers every told superclass direct, including the redundant edges being reduced.
+- `--reduce` failed with JFact on some ontologies ("Non simple role used as simple"): it also classified the output's inferred property characteristics together with the input. It now only adds the output's class axioms.
+- `--axiom-generators ObjectPropertyCharacteristic` inferred transitivity of simple properties that are only vacuously transitive (no chain of them can exist, e.g. pizza's `isToppingOf` with JFact). Together with the ontology, such an output is not OWL 2 DL when the property is also functional or asymmetric. Transitivity is now only inferred for properties that are non-simple anyway.
+- With `--include-indirect false`, `ClassAssertion` only gave one of several equivalent direct types (e.g. `DryWhiteWine` but not the equivalent `WhiteTableWine`); it now gives all of them, as ROBOT does.
+- `--axiom-generators DisjointClasses` with the `structural` reasoner gave `X disjointWith owl:Thing` ("X is empty", wrong) for classes it reported disjoint with themselves, annotated with an OWLAPI comment. Only the disjointness of two different classes is given now, and none with `owl:Nothing`.
+- `ObjectPropertyDomain`, `ObjectPropertyRange`, `SubObjectProperty` and `SubDataProperty` gave tautologies (`owl:Thing` as domain or range, `owl:topObjectProperty` or `owl:topDataProperty` as super-property) unless tautologies or `owl:Thing` were excluded.
+- `explain --axiom` did not recognise the IRI fragment of an entity with an `rdfs:label` (e.g. pizza's `AmericanHot`, labelled only in Portuguese). Names are labels or IRI fragments, as in ROBOT.
+
 ### Added
 
 - `mvn package` writes a CycloneDX SBOM of the bundled libraries (`target/eccenca-reasoner.cdx.json`), which `task check:trivy` scans as well: libraries without Maven metadata are invisible to a scan of the shaded jar.

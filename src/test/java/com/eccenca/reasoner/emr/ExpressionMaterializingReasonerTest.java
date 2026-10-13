@@ -91,27 +91,6 @@ class ExpressionMaterializingReasonerTest {
   }
 
   @Test
-  void getSuperClassesOver_returnsTheNamedFillerForTheGivenProperty() throws Exception {
-    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
-    OWLDataFactory df = manager.getOWLDataFactory();
-    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
-
-    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
-    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
-    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
-    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, df.getOWLObjectSomeValuesFrom(p, b)));
-
-    ExpressionMaterializingReasoner reasoner =
-        new ExpressionMaterializingReasoner(onto, new ElkReasonerFactory());
-    try {
-      Set<OWLClass> fillers = reasoner.getSuperClassesOver(a, p, true);
-      assertTrue(fillers.contains(b));
-    } finally {
-      reasoner.dispose();
-    }
-  }
-
-  @Test
   void getSuperClassExpressions_withNoRestrictions_containsNothingAnonymous() throws Exception {
     OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
     OWLDataFactory df = manager.getOWLDataFactory();

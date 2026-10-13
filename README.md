@@ -32,6 +32,11 @@ The output ontology always contains only the (filtered) inferred axioms - your i
 asserted axioms are never modified or merged into it. There's no separate `reduce` command;
 reduction is a trailing option on the same invocation (see `--reduce` below).
 
+The output declares the object and data properties it uses, so it can be loaded on its own (an
+undeclared property would make a property assertion read as an annotation); other entities are not
+declared. Each axiom gets its own blank nodes for anonymous class and property expressions, also
+where several axioms share an expression (e.g. the restrictions `elk_emr` infers).
+
 ```
 java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options] --output <file>
 ```
@@ -41,17 +46,23 @@ java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options]
 - `--input <file>` or `-i <file>`: Input ontology file. **Required.**
 - `--reasoner <name>` or `-r <name>`: Reasoner to use - see [Available Reasoners](#available-reasoners) below. Default: `elk`.
 - `--axiom-generators <list>` or `-A <list>`: Space-separated list of axiom generators, as one quoted argument (`-A "subclass equivalentclass"`) or as separate arguments (`-A subclass equivalentclass`). Default: `subclass`. Note that ELK cannot infer property values: with `elk`, `propertyassertion` produces nothing (OWLAPI only logs a warning).
-- `--include-indirect true/false`: Include indirect axioms. Default: `false`.
+- `--include-indirect true/false`: Include indirect axioms: all superclasses, types and
+  super-properties instead of only the direct ones. Applies to `SubClass`, `ClassAssertion`,
+  `SubObjectProperty` and `SubDataProperty`; the other generators are not affected. Default: `false`.
 - `--exclude-duplicate-axioms true/false`: Drop inferred axioms already asserted in the input ontology. Default: `true`.
 - `--exclude-owl-thing true/false`: Drop inferred axioms referencing `owl:Thing`. Default: `true`.
 - `--exclude-tautologies <mode>`: `false` | `true` | `structural` | `all` (`all` is a synonym for `true`). Default: `false`.
 - `--exclude-external-entities true/false`: Drop inferred axioms that reference entities appearing neither in the input ontology nor in anything it imports. Entities from imported ontologies count as internal and are kept. Default: `false`.
 - `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports. Each entry maps one ontology IRI exactly; relative paths are resolved against the catalog's directory. Every entry is loaded up front, so list only the input's imports closure (as the cmem plugin does); unused entries cost load time and memory.
 - `--output <file>` or `-o <file>`: Output ontology file. **Required.** The format follows the extension (`.nt`, `.ttl`, `.owl`/`.xml`, `.ofn`, `.omn`, `.owx`, `.obo`; anything else is RDF/XML). A trailing `.gz` (e.g. `result.nt.gz`) gzip-compresses the output.
-- `--reduce`: Run a transitive reduction pass after reasoning, removing asserted `SubClassOf`
-  axioms between named classes that are redundant (i.e. already implied indirectly through
-  another asserted superclass). Can be passed bare (`--reduce`, meaning true) or with
-  an explicit value (`--reduce true` / `--reduce false`).
+- `--reduce`: Run a transitive reduction pass after reasoning, removing the output's `SubClassOf`
+  axioms of named classes that are redundant in the class hierarchy of the input and the output
+  (i.e. already implied indirectly through another superclass, asserted or inferred). With
+  `--include-indirect true`, this drops an inferred `A ⊑ C` if the input asserts `A ⊑ B` and
+  `B ⊑ C`, as ROBOT's `reason`, `reduce` and `unmerge` do. Anonymous superclasses are reduced
+  too, e.g. the existential restrictions `elk_emr` infers: `A ⊑ p some B` is dropped next to
+  `A ⊑ p some C` with `C ⊑ B`, or next to `A ⊑ D` with `D ⊑ p some B`. Can be passed bare (`--reduce`, meaning
+  true) or with an explicit value (`--reduce true` / `--reduce false`).
 - `--reduce-reasoner <name>`: Use a different reasoner for the `--reduce` step than the one
   used for reasoning. If omitted, `--reduce` reuses whatever `--reasoner` you specified.
 - `--skolemize`: Replace the blank nodes of the output with IRIs, so no information is lost for
@@ -63,7 +74,10 @@ java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options]
 ## `explain`
 
 Computes justifications (minimal sets of axioms responsible for an entailment) and writes them
-to a Markdown file, using the OWL Explanation library.
+to a Markdown file, using the OWL Explanation library. As in ROBOT, each justification is shown as a tree: an axiom
+is indented under the axiom it builds on (`A SubClassOf B`, then `B SubClassOf C` one level
+deeper); axioms without a single subject, such as disjointness, and all axioms of an
+inconsistency are listed at the top level.
 
 ```
 java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <mode>] [--axiom <expr>] [--max <n>] --explanation <file.md>
@@ -184,7 +198,12 @@ inverse properties or disjointness of three or more classes are written to RDF w
 - `elk_emr`: ELK wrapped in the geneontology `ExpressionMaterializingReasoner` (EMR), which
   additionally infers existential restrictions (`C SubClassOf: R some D`) as superclasses. There
   is no separate `--emr` flag; requesting `elk_emr` as the reasoner is what triggers it.
-- `jfact`: JFact
+- `jfact`: JFact. Its classification can miss subsumptions that HermiT finds: e.g. with a
+  disjointness between complex class expressions, JFact 5.0.3 (the latest release) confirms
+  `giraffe SubClassOf vegetarian` when asked directly, but leaves it out of the class hierarchy
+  it computes. Where it misses an equivalence between classes, it places one below the other in an
+  order that can change from run to run, so its results can vary between runs. Prefer `hermit`
+  unless JFact is needed.
 - `structural`: OWLAPI's built-in structural reasoner (lightweight, no real inference)
 
 ### Large ontologies and datasets

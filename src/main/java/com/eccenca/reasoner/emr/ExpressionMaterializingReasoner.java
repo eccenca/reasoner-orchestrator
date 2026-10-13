@@ -54,7 +54,8 @@ import org.semanticweb.owlapi.util.Version;
 import java.util.Optional;
 
 /**
- * This wraps an existing reasoner to implement OWLExtendedReasoner.
+ * This wraps an existing reasoner to query anonymous superclasses (see
+ * {@link #getSuperClassExpressions}).
  * 
  * It works by materializing expressions of the form "R some Y" as
  * equivalence axioms prior to reasoning.
@@ -71,7 +72,7 @@ import java.util.Optional;
  * @author cjm
  *
  */
-public class ExpressionMaterializingReasoner extends OWLReasonerBase implements OWLExtendedReasoner {
+public class ExpressionMaterializingReasoner extends OWLReasonerBase {
 
 	private OWLReasoner wrappedReasoner;
 
@@ -252,43 +253,6 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase implements 
 		}
 		return ces;
 	}
-
-	public Set<OWLClass> getSuperClassesOver(OWLClassExpression ce,
-			OWLObjectProperty p,
-			boolean direct) throws InconsistentOntologyException,
-			ClassExpressionNotInProfileException, FreshEntitiesException,
-			ReasonerInterruptedException, TimeOutException {
-
-		materializeExpressions(p);
-		Set<OWLClass> nxs = new HashSet<OWLClass>(); // named expressions
-		for (OWLClass c : wrappedReasoner.getSuperClasses(ce, false).getFlattened()) {
-			if (cxMap.containsKey(c)) {
-				OWLObjectSomeValuesFrom x = cxMap.get(c);
-				if (x.getProperty().equals(p)) {
-					nxs.add(c);
-				}
-			}
-		}
-		if (direct) {
-			Set<OWLClass> ics = new HashSet<OWLClass>();
-			for (OWLClass c : nxs) {
-				for (OWLClass sc : wrappedReasoner.getSuperClasses(c, false).getFlattened()) {
-					if (nxs.contains(sc)) {
-						ics.add(sc);
-					}
-				}				
-			}
-			nxs.removeAll(ics);
-		}
-		Set<OWLClass> rcs = new HashSet<OWLClass>();
-		for (OWLClass c : nxs) {
-			OWLObjectSomeValuesFrom x = cxMap.get(c);
-			OWLClass v = (OWLClass) x.getFiller();
-			rcs.add(v);
-		}
-		return rcs;
-	}
-
 
 	public String getReasonerName() {
 		return "Expression Materializing Reasoner";

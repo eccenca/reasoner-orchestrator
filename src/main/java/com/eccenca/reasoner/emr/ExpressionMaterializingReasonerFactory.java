@@ -11,7 +11,7 @@ import org.semanticweb.owlapi.reasoner.SimpleConfiguration;
  * Simple OWL-API {@link OWLReasonerFactory} for instantiating an
  * {@link ExpressionMaterializingReasoner}.
  */
-public class ExpressionMaterializingReasonerFactory implements OWLExtendedReasonerFactory<ExpressionMaterializingReasoner> {
+public class ExpressionMaterializingReasonerFactory implements OWLReasonerFactory {
 
 	private final OWLReasonerFactory factory;
     public ExpressionMaterializingReasonerFactory(OWLReasonerFactory factory) {

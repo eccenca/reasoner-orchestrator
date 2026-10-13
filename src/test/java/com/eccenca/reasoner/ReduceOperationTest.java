@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.semanticweb.elk.owlapi.ElkReasonerFactory;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLAxiom;
 import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLClassExpression;
 import org.semanticweb.owlapi.model.OWLDataFactory;
@@ -13,6 +14,7 @@ import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.model.OWLSubClassOfAxiom;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
+import org.semanticweb.owlapi.reasoner.structural.StructuralReasonerFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -79,7 +81,7 @@ class ReduceOperationTest {
   }
 
   @Test
-  void doesNotTouchAxiomsWithAnonymousSuperClassExpressions() throws Exception {
+  void keepsANonRedundantAnonymousSuperClass() throws Exception {
     OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
     OWLDataFactory df = manager.getOWLDataFactory();
     OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
@@ -96,8 +98,7 @@ class ReduceOperationTest {
     long before = onto.getAxiomCount();
     ReduceOperation.reduce(onto, REASONER_FACTORY);
 
-    assertEquals(before, onto.getAxiomCount(),
-        "axioms with an anonymous (non-named-class) superclass are left alone");
+    assertEquals(before, onto.getAxiomCount(), "A ⊑ B does not imply A ⊑ p some C");
     assertTrue(onto.containsAxiom(df.getOWLSubClassOfAxiom(a, someC)));
   }
 
@@ -192,7 +193,7 @@ class ReduceOperationTest {
     manager.addAxiom(onto, df.getOWLClassAssertionAxiom(
         cls(df, "A"), df.getOWLNamedIndividual(IRI.create(NS + "x"))));
 
-    OWLOntology hierarchy = ReduceOperation.hierarchyOntology(onto);
+    OWLOntology hierarchy = ReduceOperation.hierarchyOntology(onto, onto);
 
     assertEquals(java.util.Set.of(aSubB), hierarchy.getAxioms());
   }
@@ -207,6 +208,289 @@ class ReduceOperationTest {
     manager.addAxiom(onto, df.getOWLEquivalentClassesAxiom(cls(df, "C"), df.getOWLObjectOneOf(a)));
     manager.addAxiom(onto, df.getOWLClassAssertionAxiom(cls(df, "D"), a));
 
-    assertSame(onto, ReduceOperation.hierarchyOntology(onto));
+    assertSame(onto, ReduceOperation.hierarchyOntology(onto, onto));
+  }
+
+  @Test
+  void hierarchyOntology_withNominalsInTheInput_hasTheInputsAssertions() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "input"));
+    OWLNamedIndividual a = df.getOWLNamedIndividual(IRI.create(NS + "a"));
+    OWLAxiom cIsA = df.getOWLEquivalentClassesAxiom(cls(df, "C"), df.getOWLObjectOneOf(a));
+    OWLAxiom aIsD = df.getOWLClassAssertionAxiom(cls(df, "D"), a);
+    manager.addAxiom(input, cIsA);
+    manager.addAxiom(input, aIsD);
+    OWLOntology output = manager.createOntology(IRI.create(NS + "output"));
+    OWLAxiom cSubD = df.getOWLSubClassOfAxiom(cls(df, "C"), cls(df, "D"));
+    manager.addAxiom(output, cSubD);
+
+    assertEquals(java.util.Set.of(cIsA, aIsD, cSubD),
+        ReduceOperation.hierarchyOntology(output, input).getAxioms());
+  }
+
+  // --- a reason output, reduced against the input it was inferred from ----------------------
+
+  @Test
+  void inferredEdge_impliedByTheInputsAssertedEdges_isRemoved() throws Exception {
+    // As ROBOT's reason, reduce, unmerge: the output only has the inferred A->C, which is
+    // redundant given the input's A->B->C.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "input"));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B")));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "B"), cls(df, "C")));
+    OWLOntology output = manager.createOntology(IRI.create(NS + "output"));
+    manager.addAxiom(output, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "C")));
+
+    ReduceOperation.reduce(output, input, REASONER_FACTORY);
+
+    assertEquals(0, output.getAxiomCount());
+    assertEquals(2, input.getAxiomCount(), "the input is not modified");
+  }
+
+  @Test
+  void inferredDirectEdges_areKept() throws Exception {
+    // A EquivalentTo B and C: A->B and A->C are inferred, and both are direct.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "input"));
+    manager.addAxiom(input, df.getOWLEquivalentClassesAxiom(cls(df, "A"),
+        df.getOWLObjectIntersectionOf(cls(df, "B"), cls(df, "C"))));
+    OWLOntology output = manager.createOntology(IRI.create(NS + "output"));
+    manager.addAxiom(output, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B")));
+    manager.addAxiom(output, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "C")));
+
+    ReduceOperation.reduce(output, input, REASONER_FACTORY);
+
+    assertEquals(2, output.getAxiomCount());
+  }
+
+  @Test
+  void hierarchyOntology_ofAReasonOutput_hasOnlyItsClassAxioms() throws Exception {
+    // An inferred property characteristic could combine with the input into something a
+    // reasoner rejects; the class axioms are what is reduced.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "input"));
+    OWLAxiom aSubB = df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B"));
+    manager.addAxiom(input, aSubB);
+    OWLOntology output = manager.createOntology(IRI.create(NS + "output"));
+    OWLAxiom aSubC = df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "C"));
+    manager.addAxiom(output, aSubC);
+    manager.addAxiom(output, df.getOWLTransitiveObjectPropertyAxiom(
+        df.getOWLObjectProperty(IRI.create(NS + "p"))));
+
+    assertEquals(java.util.Set.of(aSubB, aSubC),
+        ReduceOperation.hierarchyOntology(output, input).getAxioms());
+  }
+
+  // --- the structural reasoner considers every told superclass direct ------------------------
+
+  private static final OWLReasonerFactory STRUCTURAL = new StructuralReasonerFactory();
+
+  @Test
+  void structuralReasoner_removesTheRedundantEdgeInATransitiveChain() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B")));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "B"), cls(df, "C")));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "C")));
+
+    ReduceOperation.reduce(onto, STRUCTURAL);
+
+    assertEquals(java.util.Set.of(
+            df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B")),
+            df.getOWLSubClassOfAxiom(cls(df, "B"), cls(df, "C"))),
+        onto.getAxioms());
+  }
+
+  @Test
+  void structuralReasoner_inferredEdgeImpliedByTheInput_isRemoved() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "input"));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B")));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "B"), cls(df, "C")));
+    OWLOntology output = manager.createOntology(IRI.create(NS + "output"));
+    manager.addAxiom(output, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "C")));
+
+    ReduceOperation.reduce(output, input, STRUCTURAL);
+
+    assertEquals(0, output.getAxiomCount());
+  }
+
+  @Test
+  void structuralReasoner_keepsNonRedundantEdgesAndEquivalences() throws Exception {
+    // A -> B -> D and A -> C -> D: neither A->B nor A->C is redundant; E ⊑ F ⊑ E is an
+    // equivalence, whose edges are kept.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B")));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "C")));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "B"), cls(df, "D")));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "C"), cls(df, "D")));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "E"), cls(df, "F")));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "F"), cls(df, "E")));
+    int before = onto.getAxiomCount();
+
+    ReduceOperation.reduce(onto, STRUCTURAL);
+
+    assertEquals(before, onto.getAxiomCount());
+  }
+
+  // --- anonymous superclasses (e.g. the existential restrictions elk_emr infers) ---------------
+
+  private static OWLClassExpression some(OWLDataFactory df, String property, String filler) {
+    return df.getOWLObjectSomeValuesFrom(
+        df.getOWLObjectProperty(IRI.create(NS + property)), cls(df, filler));
+  }
+
+  @Test
+  void anonymousSuperClass_impliedByAMoreSpecificRestriction_isRemoved() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "C"), cls(df, "B")));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "C")));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "B")));
+
+    ReduceOperation.reduce(onto, REASONER_FACTORY);
+
+    assertTrue(onto.containsAxiom(df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "C"))));
+    assertFalse(onto.containsAxiom(df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "B"))),
+        "p some C implies p some B");
+  }
+
+  @Test
+  void anonymousSuperClass_impliedThroughANamedSuperClass_isRemoved() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "D")));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "D"), some(df, "p", "B")));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "B")));
+
+    ReduceOperation.reduce(onto, REASONER_FACTORY);
+
+    assertEquals(2, onto.getAxiomCount());
+    assertFalse(onto.containsAxiom(df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "B"))));
+  }
+
+  @Test
+  void inferredAnonymousSuperClass_impliedByARestrictionTheInputAsserts_isRemoved()
+      throws Exception {
+    // As ROBOT's reason, reduce, unmerge: the input asserts A ⊑ p some C and C ⊑ B, so the
+    // inferred A ⊑ p some B is redundant.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "input"));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "C"), cls(df, "B")));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "C")));
+    OWLOntology output = manager.createOntology(IRI.create(NS + "output"));
+    manager.addAxiom(output, df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "B")));
+
+    ReduceOperation.reduce(output, input, REASONER_FACTORY);
+
+    assertEquals(0, output.getAxiomCount());
+    assertEquals(2, input.getAxiomCount(), "the input is not modified");
+  }
+
+  @Test
+  void anonymousSuperClass_equivalentToANamedSuperClass_isRemoved() throws Exception {
+    // D EquivalentTo p some B: A ⊑ p some B says the same as A ⊑ D.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    manager.addAxiom(onto, df.getOWLEquivalentClassesAxiom(cls(df, "D"), some(df, "p", "B")));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "D")));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "B")));
+
+    ReduceOperation.reduce(onto, REASONER_FACTORY);
+
+    assertTrue(onto.containsAxiom(df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "D"))));
+    assertFalse(onto.containsAxiom(df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "B"))));
+  }
+
+  @Test
+  void anonymousSuperClass_equivalentToTheSubClass_isKept() throws Exception {
+    // A EquivalentTo p some B: removing A ⊑ p some B would lose half of the equivalence.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "input"));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(some(df, "p", "B"), cls(df, "A")));
+    OWLOntology output = manager.createOntology(IRI.create(NS + "output"));
+    manager.addAxiom(output, df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "B")));
+
+    ReduceOperation.reduce(output, input, REASONER_FACTORY);
+
+    assertEquals(1, output.getAxiomCount());
+  }
+
+  @Test
+  void namedClassesForAnonymousSuperClasses_doNotEndUpInTheOntology() throws Exception {
+    // With a nominal the reasoner works on the whole ontology; the class standing for p some B
+    // must still not be added to it.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    manager.addAxiom(onto, df.getOWLEquivalentClassesAxiom(cls(df, "E"),
+        df.getOWLObjectOneOf(df.getOWLNamedIndividual(IRI.create(NS + "e")))));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "B")));
+    java.util.Set<OWLAxiom> before = onto.getAxioms();
+
+    ReduceOperation.reduce(onto, REASONER_FACTORY);
+
+    assertEquals(before, onto.getAxioms());
+  }
+
+  @Test
+  void namedSuperClass_isNotRedundantThroughAnAnonymousOne() throws Exception {
+    // As in pizza: the input's American ⊑ hasTopping some Mozzarella implies American ⊑
+    // CheeseyPizza (hasTopping's domain is Pizza). That inferred classification is kept; the
+    // inferred American ⊑ hasTopping some Cheese is redundant next to the input's restriction.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLObjectProperty hasTopping = df.getOWLObjectProperty(IRI.create(NS + "hasTopping"));
+    OWLOntology input = manager.createOntology(IRI.create(NS + "input"));
+    manager.addAxiom(input, df.getOWLObjectPropertyDomainAxiom(hasTopping, cls(df, "Pizza")));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "Mozzarella"), cls(df, "Cheese")));
+    manager.addAxiom(input, df.getOWLEquivalentClassesAxiom(cls(df, "CheeseyPizza"),
+        df.getOWLObjectIntersectionOf(cls(df, "Pizza"), some(df, "hasTopping", "Cheese"))));
+    manager.addAxiom(input,
+        df.getOWLSubClassOfAxiom(cls(df, "American"), some(df, "hasTopping", "Mozzarella")));
+    OWLOntology output = manager.createOntology(IRI.create(NS + "output"));
+    OWLAxiom cheesey = df.getOWLSubClassOfAxiom(cls(df, "American"), cls(df, "CheeseyPizza"));
+    manager.addAxiom(output, cheesey);
+    manager.addAxiom(output,
+        df.getOWLSubClassOfAxiom(cls(df, "American"), some(df, "hasTopping", "Cheese")));
+
+    ReduceOperation.reduce(output, input, REASONER_FACTORY);
+
+    assertEquals(java.util.Set.of(cheesey), output.getAxioms());
+  }
+
+  @Test
+  void equivalentRestrictions_onlyTheMostSpecificFillerIsKept() throws Exception {
+    // With hasTopping's range Topping (Topping ⊑ Food), hasTopping some Food and hasTopping some
+    // Topping are equivalent; the latter is the more informative one.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLObjectProperty hasTopping = df.getOWLObjectProperty(IRI.create(NS + "hasTopping"));
+    OWLOntology input = manager.createOntology(IRI.create(NS + "input"));
+    manager.addAxiom(input, df.getOWLObjectPropertyRangeAxiom(hasTopping, cls(df, "Topping")));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "Topping"), cls(df, "Food")));
+    OWLOntology output = manager.createOntology(IRI.create(NS + "output"));
+    OWLAxiom specific =
+        df.getOWLSubClassOfAxiom(cls(df, "Meaty"), some(df, "hasTopping", "Topping"));
+    manager.addAxiom(output, specific);
+    manager.addAxiom(output,
+        df.getOWLSubClassOfAxiom(cls(df, "Meaty"), some(df, "hasTopping", "Food")));
+
+    ReduceOperation.reduce(output, input, REASONER_FACTORY);
+
+    assertEquals(java.util.Set.of(specific), output.getAxioms());
   }
 }

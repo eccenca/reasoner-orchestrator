@@ -146,6 +146,24 @@ public class ReasonOperation {
     return inferred;
   }
 
+  /**
+   * Declare the object and data properties the ontology uses. The output is written without
+   * OWLAPI's missing types (they would type every individual); but an undeclared property makes
+   * a property assertion or sub-property axiom read as an annotation when the output is loaded
+   * on its own.
+   */
+  public static void declareProperties(OWLOntology ontology) {
+    OWLDataFactory df = ontology.getOWLOntologyManager().getOWLDataFactory();
+    List<OWLAxiom> declarations = new ArrayList<>();
+    ontology.objectPropertiesInSignature()
+        .filter(p -> !p.isBuiltIn())
+        .forEach(p -> declarations.add(df.getOWLDeclarationAxiom(p)));
+    ontology.dataPropertiesInSignature()
+        .filter(p -> !p.isBuiltIn())
+        .forEach(p -> declarations.add(df.getOWLDeclarationAxiom(p)));
+    ontology.getOWLOntologyManager().addAxioms(ontology, declarations);
+  }
+
   /** Object properties in the signature of the logical class and property axioms (no ABox). */
   static Set<OWLObjectProperty> tboxObjectProperties(OWLOntology ontology) {
     Set<OWLObjectProperty> properties = new HashSet<>();

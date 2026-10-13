@@ -1,9 +1,12 @@
 package com.eccenca.reasoner;
 
+import com.eccenca.reasoner.util.IOHelper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.semanticweb.owlapi.model.AxiomType;
+import org.semanticweb.owlapi.model.OWLOntology;
 
 import java.io.FileNotFoundException;
 import java.nio.file.Files;
@@ -252,6 +255,14 @@ class ReasonCommandTest {
   }
 
   @Test
+  void run_reduce_takesTheInputsAssertedEdgesIntoAccount() throws Exception {
+    // As the cmem plugin calls it: duplicates excluded, so the output only has the inferred
+    // A⊑C, which is redundant given the asserted A⊑B and B⊑C (ROBOT: reason, reduce, unmerge).
+    assertEquals(Set.of(subClassTriple("A", "C")), reason("indirect", "--include-indirect"));
+    assertEquals(Set.of(), reason("indirect-reduce", "--include-indirect", "--reduce"));
+  }
+
+  @Test
   void run_unknownReasoner_isRejected() {
     assertThrows(IllegalArgumentException.class, () -> reason("bad-reasoner", "--reasoner", "nope"));
   }
@@ -403,5 +414,19 @@ class ReasonCommandTest {
   void parse_invalidSkolemBase_isRejected() {
     assertTrue(parseError("--skolemize", "--skolem-base", "genid/").getMessage()
         .startsWith("Invalid value for --skolem-base"));
+  }
+
+  @Test
+  void run_outputDeclaresItsProperties() throws Exception {
+    // Without the declarations, the output loaded on its own would read enrolledIn ⊑ studentOf
+    // as an annotation property axiom.
+    Path out = reasonInverse("declared");
+
+    assertTrue(Files.readString(out).contains(
+        "<" + NS + "studentOf> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> "
+            + "<http://www.w3.org/2002/07/owl#ObjectProperty> ."));
+    OWLOntology reloaded = IOHelper.loadOntology(out.toString());
+    assertTrue(reloaded.axioms(AxiomType.SUB_OBJECT_PROPERTY).findAny().isPresent());
+    assertFalse(reloaded.axioms(AxiomType.SUB_ANNOTATION_PROPERTY_OF).findAny().isPresent());
   }
 }

@@ -23,11 +23,12 @@ import java.util.Set;
  * It always behaves like ROBOT's "reason --create-new-ontology true": the output only contains
  * the (filtered) inferred axioms, never merged with the input ontology's own asserted axioms.
  *
- * --reduce is a trailing param, not a separate command. Passing it is equivalent to piping
- * the reason output through ROBOT's "reduce --reasoner X":
+ * --reduce is a trailing param, not a separate command. It removes the inferred subClassOf
+ * edges that are redundant given the input's class hierarchy, as ROBOT's "reduce" between
+ * "reason" and "unmerge" does:
  *
  *   java -jar eccenca-reasoner.jar reason ... --reasoner hermit --reduce
- *   ~ robot.jar reason ... --reasoner hermit reduce --reasoner hermit
+ *   ~ robot.jar reason ... --reasoner hermit reduce --reasoner hermit unmerge --input in.owl
  *
  * Use --reduce-reasoner to reduce with a different reasoner than the one used for --reason;
  * otherwise the same --reasoner is reused for the reduce step.
@@ -200,8 +201,10 @@ public final class ReasonCommand {
       String reduceReasoner = o.effectiveReduceReasonerName();
       logger.info("Reducing with reasoner: {}", reduceReasoner);
       OWLReasonerFactory reduceFactory = ReasonerFactoryHelper.getReasonerFactory(reduceReasoner);
-      ReduceOperation.reduce(outputOntology, reduceFactory);
+      ReduceOperation.reduce(outputOntology, inputOntology, reduceFactory);
     }
+
+    ReasonOperation.declareProperties(outputOntology);
 
     logger.info("Saving output to {}", o.outputPath);
     Skolemizer skolemizer = o.skolemize ? new Skolemizer(o.skolemBase, o.skolemScope) : null;

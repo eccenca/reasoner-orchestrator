@@ -9,6 +9,9 @@ import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLAxiom;
 import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.model.OWLDataProperty;
+import org.semanticweb.owlapi.model.OWLDisjointClassesAxiom;
+import org.semanticweb.owlapi.model.OWLNamedIndividual;
 import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
@@ -179,5 +182,116 @@ class ReasonerHelperTest {
         "B is p's domain");
     assertFalse(axioms.contains(df.getOWLObjectPropertyDomainAxiom(p, a)),
         "A is only a superclass of the domain; this generator queries direct domains only");
+  }
+
+  // === direct class assertions and inferred transitivity ======================================
+
+  @Test
+  void classassertion_direct_emitsEveryClassOfTheDirectNode() throws Exception {
+    // A and B are equivalent, so both are direct types of x (as wine's DryWhiteWine and
+    // WhiteTableWine); C is only an indirect one.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLClass c = df.getOWLClass(IRI.create(NS + "C"));
+    OWLNamedIndividual x = df.getOWLNamedIndividual(IRI.create(NS + "x"));
+    manager.addAxiom(onto, df.getOWLEquivalentClassesAxiom(a, b));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, c));
+    manager.addAxiom(onto, df.getOWLClassAssertionAxiom(a, x));
+
+    Set<? extends OWLAxiom> axioms = generate("classassertion", true, onto, HERMIT);
+
+    assertTrue(axioms.contains(df.getOWLClassAssertionAxiom(a, x)));
+    assertTrue(axioms.contains(df.getOWLClassAssertionAxiom(b, x)));
+    assertFalse(axioms.contains(df.getOWLClassAssertionAxiom(c, x)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"hermit", "jfact"})
+  void objectpropertycharacteristic_vacuouslyTransitiveSimpleProperty_isNotMadeTransitive(
+      String reasoner) throws Exception {
+    // p goes from A to B, which are disjoint: no chain of p exists, so p is transitive. Inferring
+    // that would make the functional p non-simple, which OWL 2 DL forbids (pizza's isToppingOf).
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    manager.addAxiom(onto, df.getOWLDisjointClassesAxiom(a, b));
+    manager.addAxiom(onto, df.getOWLObjectPropertyDomainAxiom(p, a));
+    manager.addAxiom(onto, df.getOWLObjectPropertyRangeAxiom(p, b));
+    manager.addAxiom(onto, df.getOWLFunctionalObjectPropertyAxiom(p));
+
+    Set<? extends OWLAxiom> axioms = generate("objectpropertycharacteristic", true, onto,
+        ReasonerFactoryHelper.getReasonerFactory(reasoner));
+
+    assertTrue(axioms.contains(df.getOWLAsymmetricObjectPropertyAxiom(p)),
+        "the other characteristics are still inferred");
+    assertFalse(axioms.contains(df.getOWLTransitiveObjectPropertyAxiom(p)));
+  }
+
+  // === no wrong or tautological axioms =========================================================
+
+  @Test
+  void disjointclasses_structuralReasoner_onlyStatesTheDisjointnessOfTwoClasses()
+      throws Exception {
+    // The structural reasoner reports a class disjoint with itself; OWLAPI would turn that into
+    // DisjointClasses(A, owl:Thing), i.e. "A is empty".
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    manager.addAxiom(onto, df.getOWLDisjointClassesAxiom(a, b));
+
+    Set<? extends OWLAxiom> axioms = generate("disjointclasses", true, onto,
+        ReasonerFactoryHelper.getReasonerFactory("structural"));
+
+    assertTrue(axioms.contains(df.getOWLDisjointClassesAxiom(a, b)));
+    for (OWLAxiom axiom : axioms) {
+      OWLDisjointClassesAxiom disjoint = (OWLDisjointClassesAxiom) axiom;
+      assertEquals(2, disjoint.getClassExpressionsAsList().size(), axiom.toString());
+      assertFalse(disjoint.containsEntityInSignature(df.getOWLThing()), axiom.toString());
+      assertFalse(disjoint.containsEntityInSignature(df.getOWLNothing()), axiom.toString());
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"objectpropertydomain", "objectpropertyrange"})
+  void domainAndRange_owlThing_isNotEmitted(String generator) throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    manager.addAxiom(onto, df.getOWLDeclarationAxiom(
+        df.getOWLObjectProperty(IRI.create(NS + "p"))));
+
+    assertEquals(Set.of(), generate(generator, true, onto, HERMIT));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void subproperties_topProperties_areNotEmitted(boolean direct) throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLDataProperty d = df.getOWLDataProperty(IRI.create(NS + "d"));
+    OWLDataProperty e = df.getOWLDataProperty(IRI.create(NS + "e"));
+    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    OWLObjectProperty q = df.getOWLObjectProperty(IRI.create(NS + "q"));
+    manager.addAxiom(onto, df.getOWLSubDataPropertyOfAxiom(d, e));
+    manager.addAxiom(onto, df.getOWLSubObjectPropertyOfAxiom(p, q));
+
+    Set<? extends OWLAxiom> dataAxioms = generate("subdataproperty", direct, onto, HERMIT);
+    Set<? extends OWLAxiom> objectAxioms = generate("subobjectproperty", direct, onto, HERMIT);
+
+    assertTrue(dataAxioms.contains(df.getOWLSubDataPropertyOfAxiom(d, e)));
+    assertTrue(objectAxioms.contains(df.getOWLSubObjectPropertyOfAxiom(p, q)));
+    assertFalse(dataAxioms.stream().anyMatch(
+        ax -> ax.containsEntityInSignature(df.getOWLTopDataProperty())), dataAxioms.toString());
+    assertFalse(objectAxioms.stream().anyMatch(
+        ax -> ax.containsEntityInSignature(df.getOWLTopObjectProperty())), objectAxioms.toString());
   }
 }

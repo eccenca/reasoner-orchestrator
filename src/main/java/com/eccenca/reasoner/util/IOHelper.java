@@ -6,6 +6,7 @@ import org.semanticweb.owlapi.formats.*;
 import org.semanticweb.owlapi.io.FileDocumentSource;
 import org.semanticweb.owlapi.io.StreamDocumentSource;
 import org.semanticweb.owlapi.io.OWLOntologyDocumentSource;
+import org.semanticweb.owlapi.util.OWLObjectDuplicator;
 
 import org.eclipse.rdf4j.rio.RDFFormat;
 import org.slf4j.Logger;
@@ -343,6 +344,10 @@ public class IOHelper {
             }
         }
 
+        if (format instanceof RDFDocumentFormat) {
+            unshareAnonymousExpressions(ontology);
+        }
+
         File parent = outputFile.getAbsoluteFile().getParentFile();
         if (parent != null) {
             parent.mkdirs();
@@ -400,6 +405,34 @@ public class IOHelper {
         } finally {
             Files.deleteIfExists(rendered);
         }
+    }
+
+    /**
+     * Give each axiom its own copy of its anonymous class and property expressions. OWLAPI's RDF
+     * writer maps an anonymous expression to a blank node by object identity, so axioms sharing
+     * one expression object (as elk_emr's materialized restrictions do) would share one blank
+     * node, which OWL 2's mapping to RDF does not allow. The axioms stay equal; only the objects
+     * in the ontology are replaced.
+     */
+    static void unshareAnonymousExpressions(OWLOntology ontology) {
+        OWLOntologyManager manager = ontology.getOWLOntologyManager();
+        OWLObjectDuplicator duplicator = new OWLObjectDuplicator(manager);
+        // Axioms with anonymous individuals are left as they are: those must keep their identity.
+        List<OWLAxiom> shared = ontology.axioms()
+                .filter(ax -> ax.nestedClassExpressions().anyMatch(OWLClassExpression::isAnonymous)
+                        || ax instanceof OWLObjectPropertyAxiom
+                        || ax instanceof OWLSubPropertyChainOfAxiom)
+                .filter(ax -> !ax.anonymousIndividuals().findAny().isPresent())
+                .collect(java.util.stream.Collectors.toList());
+        if (shared.isEmpty()) {
+            return;
+        }
+        List<OWLAxiom> copies = new ArrayList<>(shared.size());
+        for (OWLAxiom ax : shared) {
+            copies.add(duplicator.duplicateObject(ax));
+        }
+        manager.removeAxioms(ontology, shared);
+        manager.addAxioms(ontology, copies);
     }
 
     private static void render(OWLOntology ontology, OWLDocumentFormat format, OutputStream out,

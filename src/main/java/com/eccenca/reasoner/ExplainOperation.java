@@ -37,6 +37,7 @@ import org.slf4j.LoggerFactory;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Compute explanations (justifications) for entailments, using the OWL Explanation library -
@@ -206,10 +207,20 @@ public final class ExplainOperation {
 
     StringBuilder md = new StringBuilder();
 
-    // 1) One block per explanation: "## <entailment> ##" then the indented justification axioms.
+    // 1) One block per explanation: "## <entailment> ##" then the justification axioms, as in
+    // ROBOT ordered as a tree: each axiom indented under the one it builds on.
     for (Explanation<OWLAxiom> explanation : explanations) {
       md.append("## ").append(link(explanation.getEntailment(), linked, linkProvider)).append(" ##\n\n");
-      for (OWLAxiom axiom : sortedAxioms(explanation, plain)) {
+      List<OWLAxiom> remaining = sortedAxioms(explanation, plain);
+      OWLEntity source = subject(explanation.getEntailment()).stream()
+          .filter(e -> !e.isTopEntity())
+          .findFirst().orElse(null);
+      if (source != null) {
+        appendTree(md, Set.of(source), remaining, 1, linked, linkProvider);
+      }
+      // Axioms not reached from the entailment's subject (e.g. disjointness, or everything for
+      // an inconsistency, owl:Thing SubClassOf owl:Nothing) are listed at the top level.
+      for (OWLAxiom axiom : remaining) {
         md.append("  - ").append(link(axiom, linked, linkProvider)).append("\n");
       }
       md.append("\n");
@@ -232,6 +243,69 @@ public final class ExplainOperation {
   private static String link(OWLObject obj, ManchesterOWLSyntaxOWLObjectRendererImpl linked,
       LinkingShortFormProvider linkProvider) {
     return linkProvider.substitute(linked.render(obj)).trim();
+  }
+
+  /**
+   * Append, at the given depth, the remaining axioms whose subject is one of the entities, each
+   * followed by the axioms about the entities it refers to, one level deeper (Puppy SubClassOf
+   * Dog, then Dog SubClassOf Mammal, then Mammal SubClassOf Animal). Placed axioms are removed
+   * from remaining, so each axiom appears once, under the first axiom that reaches it.
+   */
+  private static void appendTree(StringBuilder md, Set<OWLEntity> entities,
+      List<OWLAxiom> remaining, int depth, ManchesterOWLSyntaxOWLObjectRendererImpl linked,
+      LinkingShortFormProvider linkProvider) {
+    List<OWLAxiom> children = new ArrayList<>();
+    for (OWLAxiom axiom : remaining) {
+      if (subject(axiom).stream().anyMatch(entities::contains)) {
+        children.add(axiom);
+      }
+    }
+    remaining.removeAll(children);
+    for (OWLAxiom child : children) {
+      md.append("  ".repeat(depth)).append("- ").append(link(child, linked, linkProvider))
+          .append("\n");
+      Set<OWLEntity> referred = new HashSet<>(child.getSignature());
+      referred.removeAll(subject(child));
+      appendTree(md, referred, remaining, depth + 1, linked, linkProvider);
+    }
+  }
+
+  /**
+   * What an axiom is about: the subclass, the individual of an assertion, the property of a
+   * domain, range, characteristic or sub-property axiom, the properties of an inverse or
+   * equivalence of properties, the named classes of an equivalence of classes. Empty for axioms
+   * without a subject (e.g. disjointness), which are not nested.
+   */
+  private static Set<OWLEntity> subject(OWLAxiom axiom) {
+    if (axiom instanceof OWLSubClassOfAxiom) {
+      OWLClassExpression sub = ((OWLSubClassOfAxiom) axiom).getSubClass();
+      return sub.isAnonymous() ? Set.of() : Set.of(sub.asOWLClass());
+    }
+    if (axiom instanceof OWLEquivalentClassesAxiom) {
+      return ((OWLEquivalentClassesAxiom) axiom).namedClasses().collect(Collectors.toSet());
+    }
+    if (axiom instanceof OWLClassAssertionAxiom) {
+      OWLIndividual individual = ((OWLClassAssertionAxiom) axiom).getIndividual();
+      return individual.isNamed() ? Set.of(individual.asOWLNamedIndividual()) : Set.of();
+    }
+    if (axiom instanceof OWLPropertyAssertionAxiom) {
+      OWLIndividual individual = ((OWLPropertyAssertionAxiom<?, ?>) axiom).getSubject();
+      return individual.isNamed() ? Set.of(individual.asOWLNamedIndividual()) : Set.of();
+    }
+    if (axiom instanceof OWLSubPropertyAxiom) {
+      return ((OWLSubPropertyAxiom<?>) axiom).getSubProperty().signature()
+          .collect(Collectors.toSet());
+    }
+    if (axiom instanceof OWLInverseObjectPropertiesAxiom
+        || axiom instanceof OWLEquivalentObjectPropertiesAxiom
+        || axiom instanceof OWLEquivalentDataPropertiesAxiom) {
+      return axiom.signature().collect(Collectors.toSet());
+    }
+    if (axiom instanceof OWLUnaryPropertyAxiom) {
+      return ((OWLUnaryPropertyAxiom<?>) axiom).getProperty().signature()
+          .collect(Collectors.toSet());
+    }
+    return Set.of();
   }
 
   private static List<OWLAxiom> sortedAxioms(Explanation<OWLAxiom> explanation,
@@ -463,10 +537,16 @@ public final class ExplainOperation {
   private static OWLAxiom parseAxiom(String expression, OWLOntology ontology, ShortFormProvider sfp) {
     ManchesterOWLSyntaxParser parser = OWLManager.createManchesterParser();
     parser.setDefaultOntology(ontology);
-    OWLEntityChecker checker = new ShortFormEntityChecker(
+    // Names are labels or IRI fragments: an entity with a label (e.g. only in another language)
+    // can still be named by its fragment.
+    OWLEntityChecker byLabel = new ShortFormEntityChecker(
         new BidirectionalShortFormProviderAdapter(
             ontology.getOWLOntologyManager(), ontology.getImportsClosure(), sfp));
-    parser.setOWLEntityChecker(checker);
+    OWLEntityChecker byFragment = new ShortFormEntityChecker(
+        new BidirectionalShortFormProviderAdapter(
+            ontology.getOWLOntologyManager(), ontology.getImportsClosure(),
+            new SimpleShortFormProvider()));
+    parser.setOWLEntityChecker(new FirstMatchEntityChecker(byLabel, byFragment));
     parser.setStringToParse(expression);
     try {
       return parser.parseAxiom();
@@ -480,6 +560,52 @@ public final class ExplainOperation {
    * A short-form provider that prefers rdfs:label (falling back to the IRI fragment), so the
    * rendered Markdown is human-readable rather than a wall of full IRIs.
    */
+  /** Resolves a name with the first checker that knows it. */
+  private static final class FirstMatchEntityChecker implements OWLEntityChecker {
+    private final OWLEntityChecker first;
+    private final OWLEntityChecker second;
+
+    FirstMatchEntityChecker(OWLEntityChecker first, OWLEntityChecker second) {
+      this.first = first;
+      this.second = second;
+    }
+
+    private static <T> T firstOf(T found, java.util.function.Supplier<T> fallback) {
+      return found != null ? found : fallback.get();
+    }
+
+    @Override
+    public OWLClass getOWLClass(String name) {
+      return firstOf(first.getOWLClass(name), () -> second.getOWLClass(name));
+    }
+
+    @Override
+    public OWLObjectProperty getOWLObjectProperty(String name) {
+      return firstOf(first.getOWLObjectProperty(name), () -> second.getOWLObjectProperty(name));
+    }
+
+    @Override
+    public OWLDataProperty getOWLDataProperty(String name) {
+      return firstOf(first.getOWLDataProperty(name), () -> second.getOWLDataProperty(name));
+    }
+
+    @Override
+    public OWLNamedIndividual getOWLIndividual(String name) {
+      return firstOf(first.getOWLIndividual(name), () -> second.getOWLIndividual(name));
+    }
+
+    @Override
+    public OWLDatatype getOWLDatatype(String name) {
+      return firstOf(first.getOWLDatatype(name), () -> second.getOWLDatatype(name));
+    }
+
+    @Override
+    public OWLAnnotationProperty getOWLAnnotationProperty(String name) {
+      return firstOf(first.getOWLAnnotationProperty(name),
+          () -> second.getOWLAnnotationProperty(name));
+    }
+  }
+
   private static ShortFormProvider createShortFormProvider(OWLOntology ontology) {
     OWLOntologyManager manager = ontology.getOWLOntologyManager();
     OWLDataFactory df = manager.getOWLDataFactory();

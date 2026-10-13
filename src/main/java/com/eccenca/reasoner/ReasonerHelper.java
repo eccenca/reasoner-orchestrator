@@ -46,7 +46,7 @@ public class ReasonerHelper {
                 return direct ? new InferredSubClassAxiomGenerator()
                         : new InferredSubClassAxiomGeneratorIncludingIndirect();
             case "disjointclasses":
-                return new InferredDisjointClassesAxiomGenerator();
+                return new InferredDisjointClassesAxiomGeneratorOfTwoClasses();
             case "equivalentclass":
                 return new InferredEquivalentClassAxiomGenerator();
             case "datapropertycharacteristic":
@@ -54,7 +54,7 @@ public class ReasonerHelper {
             case "equivalentdataproperties":
                 return new InferredEquivalentDataPropertiesAxiomGenerator();
             case "subdataproperty":
-                return direct ? new InferredSubDataPropertyAxiomGenerator()
+                return direct ? new InferredSubDataPropertyAxiomGeneratorWithoutTop()
                         : new InferredSubDataPropertyAxiomGeneratorIncludingIndirect();
             case "classassertion":
                 return direct ? new InferredClassAssertionAxiomGeneratorDirect()
@@ -72,7 +72,7 @@ public class ReasonerHelper {
             case "objectpropertydomain":
                 return new InferredObjectPropertyDomainAxiomGenerator();
             case "subobjectproperty":
-                return direct ? new InferredSubObjectPropertyAxiomGenerator()
+                return direct ? new InferredSubObjectPropertyAxiomGeneratorWithoutTop()
                         : new InferredSubObjectPropertyAxiomGeneratorIncludingIndirect();
             default:
                 throw new IllegalArgumentException("Unknown axiom generator: " + axGenerator);
@@ -87,7 +87,13 @@ public class ReasonerHelper {
      * the characteristics that OWL 2 DL restricts to simple properties (functional, inverse
      * functional, asymmetric, irreflexive). But a property that is transitive (or equivalent to a
      * transitive one) is non-simple by definition, so transitivity was never inferred. This runs
-     * OWLAPI's own transitivity check for every property in addition.
+     * OWLAPI's own transitivity check for the properties that are non-simple anyway instead.
+     *
+     * A simple property can only be transitive vacuously: when no chain of it can exist (pizza's
+     * isToppingOf, from toppings to pizzas, which are disjoint; JFact infers that, HermiT does
+     * not). Inferring that would make it non-simple, and OWL 2 DL forbids non-simple properties
+     * to be functional, asymmetric etc.: the output together with the ontology would no longer
+     * be OWL 2 DL, and HermiT or JFact reject it ("Non simple role used as simple").
      */
     private static class InferredObjectPropertyCharacteristicAxiomGeneratorWithTransitivity
             extends InferredObjectPropertyCharacteristicAxiomGenerator {
@@ -96,7 +102,11 @@ public class ReasonerHelper {
                 OWLDataFactory df, Set<OWLObjectPropertyCharacteristicAxiom> result,
                 Set<OWLObjectPropertyExpression> nonSimpleProperties) {
             super.addAxioms(entity, reasoner, df, result, nonSimpleProperties);
-            addTransitiveAxiomIfEntailed(entity, reasoner, df, result);
+            if (nonSimpleProperties.contains(entity)) {
+                addTransitiveAxiomIfEntailed(entity, reasoner, df, result);
+            } else {
+                result.remove(df.getOWLTransitiveObjectPropertyAxiom(entity));
+            }
         }
     }
 
@@ -112,14 +122,63 @@ public class ReasonerHelper {
         @Override
         protected void addAxioms(OWLNamedIndividual entity, OWLReasoner reasoner,
                 OWLDataFactory df, Set<OWLClassAssertionAxiom> toReasionAxioms) {
+            // Every class of each direct node: equivalent classes (e.g. wine's DryWhiteWine and
+            // WhiteTableWine) are all direct types. JFact can return an empty node here, which
+            // simply adds nothing.
             for (Node<OWLClass> node : reasoner.getTypes(entity, true)) {
-                // JFact can return an empty node here. getRepresentativeElement() would throw,
-                // and InferredOntologyGenerator would drop this generator's whole output.
-                if (node.getSize() > 0) {
-                    toReasionAxioms.add(df.getOWLClassAssertionAxiom(
-                            node.getRepresentativeElement(), entity));
+                for (OWLClass type : node.getEntities()) {
+                    toReasionAxioms.add(df.getOWLClassAssertionAxiom(type, entity));
                 }
             }
+        }
+    }
+
+    /**
+     * Disjoint classes generator that only states the disjointness of two different classes.
+     *
+     * OWLAPI's generator adds DisjointClasses(c, d) for every class d the reasoner reports
+     * disjoint with c. The structural reasoner reports c itself, and OWLAPI's data factory
+     * "repairs" the resulting single-class axiom to DisjointClasses(c, owl:Thing) - c is empty,
+     * which is wrong. Disjointness with owl:Nothing holds for every class; it is left out too.
+     */
+    private static class InferredDisjointClassesAxiomGeneratorOfTwoClasses
+            extends InferredDisjointClassesAxiomGenerator {
+        @Override
+        protected void addAxioms(OWLClass entity, OWLReasoner reasoner, OWLDataFactory df,
+                Set<OWLDisjointClassesAxiom> result) {
+            if (entity.isOWLNothing()) {
+                return;
+            }
+            reasoner.getDisjointClasses(entity).entities()
+                    .filter(other -> !other.equals(entity) && !other.isOWLNothing())
+                    .forEach(other -> result.add(df.getOWLDisjointClassesAxiom(entity, other)));
+        }
+    }
+
+    /**
+     * OWLAPI's direct sub-object-property generator, without the tautology p ⊑ owl:topObjectProperty.
+     */
+    private static class InferredSubObjectPropertyAxiomGeneratorWithoutTop
+            extends InferredSubObjectPropertyAxiomGenerator {
+        @Override
+        protected void addAxioms(OWLObjectProperty entity, OWLReasoner reasoner, OWLDataFactory df,
+                Set<OWLSubObjectPropertyOfAxiom> result,
+                Set<OWLObjectPropertyExpression> nonSimpleProperties) {
+            super.addAxioms(entity, reasoner, df, result, nonSimpleProperties);
+            result.remove(df.getOWLSubObjectPropertyOfAxiom(entity, df.getOWLTopObjectProperty()));
+        }
+    }
+
+    /**
+     * OWLAPI's direct sub-data-property generator, without the tautology p ⊑ owl:topDataProperty.
+     */
+    private static class InferredSubDataPropertyAxiomGeneratorWithoutTop
+            extends InferredSubDataPropertyAxiomGenerator {
+        @Override
+        protected void addAxioms(OWLDataProperty entity, OWLReasoner reasoner, OWLDataFactory df,
+                Set<OWLSubDataPropertyOfAxiom> result) {
+            super.addAxioms(entity, reasoner, df, result);
+            result.remove(df.getOWLSubDataPropertyOfAxiom(entity, df.getOWLTopDataProperty()));
         }
     }
 
@@ -175,7 +234,7 @@ public class ReasonerHelper {
         protected void addAxioms(OWLObjectProperty entity, OWLReasoner reasoner, OWLDataFactory dataFactory,
                 Set<OWLSubObjectPropertyOfAxiom> result, Set<OWLObjectPropertyExpression> nonSimpleProperties) {
             reasoner.getSuperObjectProperties(entity, false).entities().forEach(superProperty -> {
-                if (!entity.equals(superProperty)) {
+                if (!entity.equals(superProperty) && !superProperty.isOWLTopObjectProperty()) {
                     result.add(dataFactory.getOWLSubObjectPropertyOfAxiom(entity, superProperty));
                 }
             });
@@ -198,7 +257,7 @@ public class ReasonerHelper {
         protected void addAxioms(OWLDataProperty entity, OWLReasoner reasoner, OWLDataFactory dataFactory,
                 Set<OWLSubDataPropertyOfAxiom> result) {
             reasoner.getSuperDataProperties(entity, false).entities().forEach(superProperty -> {
-                if (!entity.equals(superProperty)) {
+                if (!entity.equals(superProperty) && !superProperty.isOWLTopDataProperty()) {
                     result.add(dataFactory.getOWLSubDataPropertyOfAxiom(entity, superProperty));
                 }
             });
@@ -221,7 +280,9 @@ public class ReasonerHelper {
         @Override
         protected void addAxioms(OWLObjectProperty entity, OWLReasoner reasoner, OWLDataFactory dataFactory,
                 Set<OWLObjectPropertyRangeAxiom> result, Set<OWLObjectPropertyExpression> nonSimpleProperties) {
+            // owl:Thing is every property's range: a tautology, as ROBOT's generator skips it.
             reasoner.getObjectPropertyRanges(entity, true).entities()
+                    .filter(range -> !range.isOWLThing())
                     .forEach(range -> result.add(dataFactory.getOWLObjectPropertyRangeAxiom(entity, range)));
         }
 
@@ -241,6 +302,7 @@ public class ReasonerHelper {
         protected void addAxioms(OWLObjectProperty entity, OWLReasoner reasoner, OWLDataFactory dataFactory,
                 Set<OWLObjectPropertyDomainAxiom> result, Set<OWLObjectPropertyExpression> nonSimpleProperties) {
             reasoner.getObjectPropertyDomains(entity, true).entities()
+                    .filter(domain -> !domain.isOWLThing())
                     .forEach(domain -> result.add(dataFactory.getOWLObjectPropertyDomainAxiom(entity, domain)));
         }
 

@@ -155,8 +155,8 @@ class ExplainOperationTest {
     manager.addAxiom(onto, df.getOWLAnnotationAssertionAxiom(
         df.getRDFSLabel(), a.getIRI(), df.getOWLLiteral("Alpha")));
 
-    // Note the axiom is written with A's label, not its IRI fragment - see
-    // entailment_axiomExpressionResolvesEntitiesByRdfsLabel below for why.
+    // The axiom names A by its label (its IRI fragment works too, see
+    // entailment_axiomExpressionResolvesEntitiesByRdfsLabelOrIriFragment below).
     String markdown = ExplainOperation.explainAsMarkdown(
         onto, HERMIT, ExplainOperation.Mode.ENTAILMENT, "Alpha SubClassOf: B", 1);
 
@@ -168,14 +168,11 @@ class ExplainOperationTest {
   }
 
   /**
-   * ExplainOperation parses --axiom with the same label-preferring short-form provider it renders
-   * with, so entity names in the expression are resolved as rdfs:labels where a label exists -
-   * the IRI fragment is then no longer a recognised name. That is ROBOT-compatible behaviour, but
-   * it is a sharp edge worth pinning down: the same expression that works on an unlabelled
-   * ontology stops parsing once a label is added.
+   * Entity names in --axiom are rdfs:labels or IRI fragments, as in ROBOT: an entity with a
+   * label (e.g. pizza's, in Portuguese only) can still be named by its fragment.
    */
   @Test
-  void entailment_axiomExpressionResolvesEntitiesByRdfsLabel() throws Exception {
+  void entailment_axiomExpressionResolvesEntitiesByRdfsLabelOrIriFragment() throws Exception {
     OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
     OWLDataFactory df = manager.getOWLDataFactory();
     OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
@@ -186,13 +183,41 @@ class ExplainOperationTest {
     manager.addAxiom(onto, df.getOWLAnnotationAssertionAxiom(
         df.getRDFSLabel(), a.getIRI(), df.getOWLLiteral("Alpha")));
 
-    // The label is the name that resolves...
     assertNotEquals("No explanations found.\n", ExplainOperation.explainAsMarkdown(
         onto, HERMIT, ExplainOperation.Mode.ENTAILMENT, "Alpha SubClassOf: B", 1));
-
-    // ...and the IRI fragment is not, now that a label exists.
-    assertThrows(IllegalArgumentException.class, () -> ExplainOperation.explainAsMarkdown(
+    assertNotEquals("No explanations found.\n", ExplainOperation.explainAsMarkdown(
         onto, HERMIT, ExplainOperation.Mode.ENTAILMENT, "A SubClassOf: B", 1));
+  }
+
+  /**
+   * As in ROBOT, a justification is a tree: each axiom indented under the axiom whose right-hand
+   * side it is about. An axiom without a subject (a disjointness) stays at the top level.
+   */
+  @Test
+  void markdown_nestsEachAxiomUnderTheOneItBuildsOn() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLClass c = df.getOWLClass(IRI.create(NS + "C"));
+    OWLClass d = df.getOWLClass(IRI.create(NS + "D"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(b, c));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, d));
+    manager.addAxiom(onto, df.getOWLDisjointClassesAxiom(c, d));
+
+    String markdown = ExplainOperation.explainAsMarkdown(
+        onto, HERMIT, ExplainOperation.Mode.UNSATISFIABILITY, null, 1);
+
+    String link = "[%1$s](" + NS + "%1$s)";
+    String expected = String.join("\n",
+        "  - " + String.format(link, "A") + " SubClassOf " + String.format(link, "B"),
+        "    - " + String.format(link, "B") + " SubClassOf " + String.format(link, "C"),
+        "  - " + String.format(link, "A") + " SubClassOf " + String.format(link, "D"),
+        "  - " + String.format(link, "C") + " DisjointWith " + String.format(link, "D"),
+        "");
+    assertTrue(markdown.contains(expected), markdown);
   }
 
   // --- maxExplanations -------------------------------------------------------------------------
