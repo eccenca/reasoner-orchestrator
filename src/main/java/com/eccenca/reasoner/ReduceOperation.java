@@ -4,10 +4,8 @@ import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.*;
 import org.semanticweb.owlapi.model.parameters.Imports;
 import org.semanticweb.owlapi.reasoner.InferenceType;
-import org.semanticweb.owlapi.reasoner.Node;
 import org.semanticweb.owlapi.reasoner.OWLReasoner;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
-import org.semanticweb.owlapi.reasoner.structural.StructuralReasoner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -107,8 +105,25 @@ public final class ReduceOperation {
 
     OWLReasoner reasoner =
         reasonerFactory.createReasoner(hierarchyOntology(ontology, input, definitions));
-    Predicate<OWLClass> anyClass = cls -> true;
     Predicate<OWLClass> realClass = cls -> !standInClasses.contains(cls);
+
+    // The superclasses asserted for each candidate class, in the ontology or the input: only
+    // these can make an edge redundant, as in ROBOT. A class the reasoner merely infers in
+    // between does not: without the SubClass generator, the edge to it is in neither, and a
+    // reader without a reasoner would lose the information.
+    Map<OWLClass, Set<OWLClass>> asserted = new HashMap<>();
+    Stream.concat(ontology.axioms(AxiomType.SUBCLASS_OF),
+            input == ontology ? Stream.<OWLSubClassOfAxiom>empty()
+                : input.axioms(AxiomType.SUBCLASS_OF, Imports.INCLUDED))
+        .filter(ax -> !ax.getSubClass().isAnonymous()
+            && candidates.containsKey(ax.getSubClass().asOWLClass()))
+        .forEach(ax -> {
+          OWLClassExpression sup = ax.getSuperClass();
+          OWLClass node = sup.isAnonymous() ? standIns.get(sup) : sup.asOWLClass();
+          if (node != null) {
+            asserted.computeIfAbsent(ax.getSubClass().asOWLClass(), k -> new HashSet<>()).add(node);
+          }
+        });
     try {
       reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
 
@@ -118,42 +133,38 @@ public final class ReduceOperation {
 
       for (Map.Entry<OWLClass, List<OWLSubClassOfAxiom>> entry : candidates.entrySet()) {
         OWLClass c = entry.getKey();
-        // Direct superclasses, plus c's equivalent classes: an edge inside an equivalence
-        // (A ⊑ B with B ⊑ A) is never a direct superclass, but removing it would lose the
-        // equivalence. A named superclass is only redundant through a real class in between,
-        // not through a stand-in: the input's A ⊑ hasTopping some Mozzarella may imply
-        // A ⊑ CheeseyPizza, but that inferred classification is what reasoning is for (ROBOT
-        // keeps it too). An anonymous superclass may be redundant through either.
+        // An edge inside an equivalence (A ⊑ B with B ⊑ A) is kept: removing it would lose
+        // the equivalence.
         Set<OWLClass> equivalents = reasoner.getEquivalentClasses(c).getEntities();
-        Set<OWLClass> directNamed;
-        Set<OWLClass> directAny = Set.of();
-        if (withAnonymous.contains(c)) {
-          directNamed = directSuperClasses(reasoner, c, realClass, superClassCache);
-          directAny = directSuperClasses(reasoner, c, anyClass, superClassCache);
-        } else if (standInClasses.isEmpty() && !(reasoner instanceof StructuralReasoner)) {
-          directNamed = new HashSet<>();
-          for (Node<OWLClass> node : reasoner.getSuperClasses(c, true)) {
-            directNamed.addAll(node.getEntities());
-          }
-        } else {
-          directNamed = directSuperClasses(reasoner, c, realClass, superClassCache);
-        }
+        Set<OWLClass> assertedSuperClasses = asserted.getOrDefault(c, Set.of());
 
         for (OWLSubClassOfAxiom axiom : entry.getValue()) {
           checked++;
           OWLClassExpression superClass = axiom.getSuperClass();
           OWLClass sup = superClass.isAnonymous() ? standIns.get(superClass) : superClass.asOWLClass();
-          Set<OWLClass> direct = superClass.isAnonymous() ? directAny : directNamed;
-          // An anonymous superclass equivalent to a named class says the same as c's edge to
-          // that class (in pizza, hasBase some PizzaBase is equivalent to Pizza: hasBase's
-          // domain is Pizza).
-          boolean sameAsANamedClass = superClass.isAnonymous() && !equivalents.contains(sup)
-              && reasoner.getEquivalentClasses(sup).entities().anyMatch(realClass);
-          if (sameAsANamedClass || (!direct.contains(sup) && !equivalents.contains(sup))
-              || (superClass.isAnonymous() && !equivalents.contains(sup)
-                  && hasMoreSpecificEquivalent(superClass, entry.getValue(), standIns, reasoner))) {
-            // Asserted, but the reasoner says it's not a direct superclass - i.e. it's implied
-            // transitively via some other asserted edge, so it's redundant.
+          if (equivalents.contains(sup)) {
+            continue;
+          }
+          // An anonymous superclass equivalent to a named class says the same as c's asserted
+          // edge to that class (in pizza, hasBase some PizzaBase is equivalent to Pizza:
+          // hasBase's domain is Pizza).
+          boolean redundant = superClass.isAnonymous()
+              && (reasoner.getEquivalentClasses(sup).entities()
+                      .anyMatch(e -> realClass.test(e) && assertedSuperClasses.contains(e))
+                  || hasMoreSpecificEquivalent(superClass, entry.getValue(), standIns, reasoner));
+          // Implied through another asserted superclass strictly below it. A named superclass
+          // only through a named one: the input's A ⊑ hasTopping some Mozzarella may imply
+          // A ⊑ CheeseyPizza, but that inferred classification is what reasoning is for (ROBOT
+          // keeps it too). An anonymous superclass through either.
+          for (OWLClass between : assertedSuperClasses) {
+            if (redundant) {
+              break;
+            }
+            redundant = !between.equals(sup)
+                && (superClass.isAnonymous() || realClass.test(between))
+                && allSuperClasses(reasoner, between, superClassCache).contains(sup);
+          }
+          if (redundant) {
             logger.debug("Redundant subClassOf axiom (implied transitively): {}", axiom);
             toRemove.add(axiom);
           }
@@ -198,30 +209,6 @@ public final class ReduceOperation {
       }
     }
     return false;
-  }
-
-  /**
-   * c's direct superclasses among the classes the filter accepts: those that are not a
-   * superclass of another one (unless equivalent to it). Computed from the full superclass sets
-   * rather than asked from the reasoner, which counts the stand-ins too - and, for the
-   * structural reasoner, every told superclass, including the very edges being reduced (an
-   * output with A ⊑ B, B ⊑ C and A ⊑ C).
-   */
-  private static Set<OWLClass> directSuperClasses(OWLReasoner reasoner, OWLClass c,
-      Predicate<OWLClass> filter, Map<OWLClass, Set<OWLClass>> cache) {
-    Set<OWLClass> superClasses = allSuperClasses(reasoner, c, cache).stream()
-        .filter(filter)
-        .collect(Collectors.toSet());
-    Set<OWLClass> direct = new HashSet<>(superClasses);
-    for (OWLClass sup : superClasses) {
-      Set<OWLClass> equivalents = reasoner.getEquivalentClasses(sup).getEntities();
-      for (OWLClass implied : allSuperClasses(reasoner, sup, cache)) {
-        if (!equivalents.contains(implied)) {
-          direct.remove(implied);
-        }
-      }
-    }
-    return direct;
   }
 
   private static Set<OWLClass> allSuperClasses(OWLReasoner reasoner, OWLClass c,

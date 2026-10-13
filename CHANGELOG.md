@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Changed
 
-- `--reduce` also removes redundant anonymous superclasses, as ROBOT's `reduce` does, e.g. the existential restrictions of `--reasoner elk_emr`: an inferred `A ⊑ p some B` next to `A ⊑ p some C` with `C ⊑ B`, next to `A ⊑ D` with `D ⊑ p some B`, or next to the input's `A ⊑ q some B` with `q ⊑ p`. It used to keep all of them. Named superclasses are still only redundant through another named class, so inferred classifications such as `American ⊑ CheeseyPizza` are kept.
+- `--reduce` also removes redundant anonymous superclasses, as ROBOT's `reduce` does, e.g. the existential restrictions of `--reasoner elk_emr`: an inferred `A ⊑ p some B` next to `A ⊑ p some C` with `C ⊑ B`, next to `A ⊑ D` with `D ⊑ p some B`, or next to the input's `A ⊑ q some B` with `q ⊑ p`. It used to keep all of them. An edge is only redundant through a superclass stated in the input or the output, as in ROBOT, and a named superclass only through another named class, so inferred classifications such as `American ⊑ CheeseyPizza` are kept.
 - `reason` declares the object and data properties the output uses, so the output can be loaded on its own: an undeclared property made a property assertion or sub-property axiom read as an annotation.
 - `explain` shows each justification as a tree, as ROBOT does: an axiom is indented under the axiom it builds on. It used to be a flat, alphabetically sorted list.
 - Each axiom of an RDF output gets its own blank nodes. Axioms sharing a class expression (e.g. the restrictions `elk_emr` infers) shared one blank node, which OWL 2's mapping to RDF does not allow.

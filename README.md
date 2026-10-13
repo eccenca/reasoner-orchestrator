@@ -61,7 +61,10 @@ java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options]
   `--include-indirect true`, this drops an inferred `A ⊑ C` if the input asserts `A ⊑ B` and
   `B ⊑ C`, as ROBOT's `reason`, `reduce` and `unmerge` do. Anonymous superclasses are reduced
   too, e.g. the existential restrictions `elk_emr` infers: `A ⊑ p some B` is dropped next to
-  `A ⊑ p some C` with `C ⊑ B`, or next to `A ⊑ D` with `D ⊑ p some B`. Can be passed bare (`--reduce`, meaning
+  `A ⊑ p some C` with `C ⊑ B`, or next to `A ⊑ D` with `D ⊑ p some B`. As in ROBOT, an edge is
+  only redundant through a superclass stated in the input or the output (`A ⊑ C` or `A ⊑ D`
+  above), not through one the reasoner merely infers, so no information is lost for readers
+  without a reasoner. Can be passed bare (`--reduce`, meaning
   true) or with an explicit value (`--reduce true` / `--reduce false`).
 - `--reduce-reasoner <name>`: Use a different reasoner for the `--reduce` step than the one
   used for reasoning. If omitted, `--reduce` reuses whatever `--reasoner` you specified.

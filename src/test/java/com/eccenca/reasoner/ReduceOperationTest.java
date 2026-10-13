@@ -415,6 +415,21 @@ class ReduceOperationTest {
   }
 
   @Test
+  void anonymousSuperClass_equivalentToANamedClassThatIsNotAsserted_isKept() throws Exception {
+    // D EquivalentTo p some B, but A ⊑ D is not stated: A ⊑ p some B is the only statement.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "input"));
+    manager.addAxiom(input, df.getOWLEquivalentClassesAxiom(cls(df, "D"), some(df, "p", "B")));
+    OWLOntology output = manager.createOntology(IRI.create(NS + "output"));
+    manager.addAxiom(output, df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "B")));
+
+    ReduceOperation.reduce(output, input, REASONER_FACTORY);
+
+    assertEquals(1, output.getAxiomCount());
+  }
+
+  @Test
   void anonymousSuperClass_equivalentToTheSubClass_isKept() throws Exception {
     // A EquivalentTo p some B: removing A ⊑ p some B would lose half of the equivalence.
     OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
@@ -492,5 +507,36 @@ class ReduceOperationTest {
     ReduceOperation.reduce(output, input, REASONER_FACTORY);
 
     assertEquals(java.util.Set.of(specific), output.getAxioms());
+  }
+
+  @Test
+  void anonymousSuperClass_isOnlyRedundantThroughAnAssertedSuperClass() throws Exception {
+    // cat_owner ⊑ cat_liker ⊑ likes some cat is only inferred (from the definitions and
+    // has_pet ⊑ likes). Without that edge in the output (no SubClass generator), the restriction
+    // is the only place stating it, so it is kept; with the edge, it is redundant.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "input"));
+    manager.addAxiom(input, df.getOWLSubObjectPropertyOfAxiom(
+        df.getOWLObjectProperty(IRI.create(NS + "has_pet")),
+        df.getOWLObjectProperty(IRI.create(NS + "likes"))));
+    manager.addAxiom(input, df.getOWLEquivalentClassesAxiom(cls(df, "cat_liker"),
+        df.getOWLObjectIntersectionOf(cls(df, "person"), some(df, "likes", "cat"))));
+    manager.addAxiom(input, df.getOWLEquivalentClassesAxiom(cls(df, "cat_owner"),
+        df.getOWLObjectIntersectionOf(cls(df, "person"), some(df, "has_pet", "cat"))));
+    OWLAxiom restriction =
+        df.getOWLSubClassOfAxiom(cls(df, "cat_owner"), some(df, "likes", "cat"));
+    OWLAxiom catLiker = df.getOWLSubClassOfAxiom(cls(df, "cat_owner"), cls(df, "cat_liker"));
+
+    OWLOntology withoutEdge = manager.createOntology(IRI.create(NS + "without"));
+    manager.addAxiom(withoutEdge, restriction);
+    ReduceOperation.reduce(withoutEdge, input, REASONER_FACTORY);
+    assertEquals(java.util.Set.of(restriction), withoutEdge.getAxioms());
+
+    OWLOntology withEdge = manager.createOntology(IRI.create(NS + "with"));
+    manager.addAxiom(withEdge, restriction);
+    manager.addAxiom(withEdge, catLiker);
+    ReduceOperation.reduce(withEdge, input, REASONER_FACTORY);
+    assertEquals(java.util.Set.of(catLiker), withEdge.getAxioms());
   }
 }
