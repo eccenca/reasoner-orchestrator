@@ -156,6 +156,7 @@ public final class ExplainOperation {
               "--axiom is required for -M entailment (the axiom to explain, in Manchester syntax)");
         }
         OWLAxiom entailment = parseAxiom(axiomExpression, ontology, sfp);
+        checkEntailmentCheckingSupported(reasonerFactory, entailment);
         ExplanationGenerator<OWLAxiom> generator =
             createGeneratorFactory(reasonerFactory).createExplanationGenerator(ontology);
         explanations.addAll(generator.getExplanations(entailment, maxExplanations));
@@ -532,6 +533,31 @@ public final class ExplainOperation {
         new InconsistentOntologyExplanationGeneratorFactory(
             reasonerFactory, df, managerSupplier, 0L);
     return factory.createExplanationGenerator(ontology);
+  }
+
+  /**
+   * Reject an axiom the reasoner can't check: ELK, for example, answers "not entailed" for a
+   * TransitiveObjectProperty axiom, which would read as "No explanations found". Whether a type
+   * is supported doesn't depend on the ontology, so an empty one is used to ask.
+   */
+  private static void checkEntailmentCheckingSupported(OWLReasonerFactory reasonerFactory,
+      OWLAxiom axiom) {
+    OWLReasoner reasoner;
+    try {
+      reasoner = reasonerFactory.createReasoner(
+          OWLManager.createOWLOntologyManager().createOntology());
+    } catch (OWLOntologyCreationException e) {
+      throw new IllegalStateException(e);
+    }
+    try {
+      if (!reasoner.isEntailmentCheckingSupported(axiom.getAxiomType())) {
+        // Not getReasonerName(): ELK takes it from the jar's manifest, which is this jar's.
+        throw new IllegalArgumentException("The selected reasoner can't check "
+            + axiom.getAxiomType() + " axioms; use hermit or jfact.");
+      }
+    } finally {
+      reasoner.dispose();
+    }
   }
 
   private static OWLAxiom parseAxiom(String expression, OWLOntology ontology, ShortFormProvider sfp) {

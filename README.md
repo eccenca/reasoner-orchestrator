@@ -91,7 +91,9 @@ java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <m
 - `--input <file>` or `-i <file>`: Input ontology file. **Required.**
 - `--reasoner <name>` or `-r <name>`: Reasoner to use. Default: `hermit`. Explanation needs a
   reasoner that can decide arbitrary entailments; ELK is incomplete for this, so `hermit` (or
-  `jfact`) is recommended. `structural` is rejected, since it does no real reasoning.
+  `jfact`) is recommended. `structural` is rejected, since it does no real reasoning. An axiom
+  type the reasoner can't check (with ELK, e.g. `SubObjectPropertyOf` or property
+  characteristics) is rejected with an error instead of reporting no explanations.
 - `-M <mode>` or `--mode <mode>`: What to explain. One of:
   - `entailment` (default) - why the ontology entails the axiom given via `--axiom`.
   - `inconsistency` - why the ontology is inconsistent (explains `owl:Thing SubClassOf owl:Nothing`).
@@ -142,6 +144,12 @@ catalog), so the in-memory ontology already *is* the closure.
 Profiles are checked in the order Full, DL, EL, QL, RL. Every profile other than Full is a
 sub-language of Full, so if an ontology is not even in OWL 2 Full it cannot be in any of the
 others, and the remaining checks are skipped.
+
+The profiles refer to the ontology as OWLAPI parses it, as in ROBOT. An RDF graph that is only
+OWL 2 Full because of RDF-level constructs, such as statements about the OWL vocabulary itself
+(e.g. `owl:Thing` used as an individual), can be reported as DL: OWLAPI absorbs or drops such
+statements while parsing, and a DL reasoner then works on that interpretation. In the W3C OWL 2
+conformance tests this concerns 27 of the tests for the RDF-based semantics.
 
 ```
 java -jar eccenca-reasoner.jar validate-profile --input <file> [--catalog <file>] [--profile <name>]
@@ -196,8 +204,17 @@ inverse properties or disjointness of three or more classes are written to RDF w
 
 ## Available Reasoners
 
-- `hermit`: HermiT
-- `elk`: ELK
+- `hermit`: HermiT, complete for OWL 2 DL. In the W3C OWL 2 conformance tests it gave no wrong
+  answer; on two deliberately hard tests it did not finish within 10 minutes. Neither `reason`
+  nor `explain` has a time limit. HermiT 1.4.5.519 itself crashes on an ontology stating that
+  `owl:Thing` is empty (`owl:Thing SubClassOf owl:Nothing`); eccenca-reasoner reports it as
+  inconsistent instead.
+- `elk`: ELK, complete for classification and instance checking in OWL 2 EL. It ignores axioms
+  it doesn't support, and the log (stderr) lists them by kind ("Potential incompleteness due to
+  occurrences of HasKey"): everything outside OWL 2 EL, and within it keys
+  (`HasKey`), self restrictions, the bottom properties and clashes between datatype values. It
+  only checks class-level entailments (subclasses, equivalent and disjoint classes, class and
+  property assertions, same and different individuals, domains).
 - `elk_emr`: ELK wrapped in the geneontology `ExpressionMaterializingReasoner` (EMR), which
   additionally infers existential restrictions (`C SubClassOf: R some D`) as superclasses. There
   is no separate `--emr` flag; requesting `elk_emr` as the reasoner is what triggers it.

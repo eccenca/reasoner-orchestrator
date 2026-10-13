@@ -5,6 +5,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.Timeout;
 import org.semanticweb.HermiT.ReasonerFactory;
+import org.semanticweb.elk.owlapi.ElkReasonerFactory;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.AddImport;
 import org.semanticweb.owlapi.model.IRI;
@@ -12,6 +13,7 @@ import org.semanticweb.owlapi.model.OWLAxiom;
 import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLNamedIndividual;
+import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
@@ -429,5 +431,42 @@ class ExplainOperationTest {
     // large ontology, which the cmem plugin captures in memory.
     assertFalse(org.slf4j.LoggerFactory.getLogger(
         "uk.ac.manchester.cs.owlapi.modularity.SyntacticLocalityModuleExtractor").isInfoEnabled());
+  }
+
+  @Test
+  void entailment_axiomTypeTheReasonerCannotCheck_isRejected() throws Exception {
+    // ELK answers "not entailed" for a sub-property axiom it can't check, which would read as
+    // "No explanations found".
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    OWLObjectProperty q = df.getOWLObjectProperty(IRI.create(NS + "q"));
+    manager.addAxiom(onto, df.getOWLSubObjectPropertyOfAxiom(p, q));
+
+    IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+        () -> ExplainOperation.explainAsMarkdown(onto, new ElkReasonerFactory(),
+            ExplainOperation.Mode.ENTAILMENT, "p SubPropertyOf: q", 1));
+    assertTrue(e.getMessage().contains("SubObjectPropertyOf"), e.getMessage());
+    assertTrue(ExplainOperation.explainAsMarkdown(onto, HERMIT,
+        ExplainOperation.Mode.ENTAILMENT, "p SubPropertyOf: q", 1).startsWith("## "));
+  }
+
+  @Test
+  void inconsistency_ontologyStatingThatOwlThingIsEmpty_isExplainedByThatAxiom()
+      throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLAxiom thingIsEmpty = df.getOWLSubClassOfAxiom(df.getOWLThing(), df.getOWLNothing());
+    manager.addAxiom(onto, thingIsEmpty);
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(
+        df.getOWLClass(IRI.create(NS + "A")), df.getOWLClass(IRI.create(NS + "B"))));
+
+    ExplainOperation.Result result = ExplainOperation.explain(onto,
+        ReasonerFactoryHelper.getReasonerFactory("hermit"),
+        ExplainOperation.Mode.INCONSISTENCY, null, 1);
+
+    assertEquals(Set.of(thingIsEmpty), result.axioms);
   }
 }

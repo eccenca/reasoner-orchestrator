@@ -29,7 +29,7 @@ public final class ReasonerFactoryHelper {
       case "elk":
         return new org.semanticweb.elk.owlapi.ElkReasonerFactory();
       case "hermit":
-        return new org.semanticweb.HermiT.ReasonerFactory();
+        return new HermitReasonerFactory();
       case "jfact":
         return new uk.ac.manchester.cs.jfact.JFactFactory();
       case "structural":

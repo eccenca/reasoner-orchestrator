@@ -21,6 +21,10 @@
 
   <!-- Third-party reasoners / explanation library are extremely verbose at DEBUG. -->
   <logger name="org.semanticweb.elk" level="WARN"/>
+  <!-- Except what ELK ignores: one line per unsupported construct ("Potential incompleteness
+       due to occurrences of HasKey", "2 occurrences of HasKey found ..."), so users learn that
+       the result may be incomplete and why. -->
+  <logger name="org.semanticweb.elk.reasoner.completeness.Incompleteness" level="INFO"/>
   <logger name="org.semanticweb.owl.explanation" level="WARN"/>
   <!-- The module extractor used by explain logs every axiom it examines at INFO: gigabytes of
        stderr for a large ontology in unsatisfiability mode. -->

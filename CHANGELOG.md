@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - `--reduce` also removes redundant anonymous superclasses, as ROBOT's `reduce` does, e.g. the existential restrictions of `--reasoner elk_emr`: an inferred `A ⊑ p some B` next to `A ⊑ p some C` with `C ⊑ B`, next to `A ⊑ D` with `D ⊑ p some B`, or next to the input's `A ⊑ q some B` with `q ⊑ p`. It used to keep all of them. An edge is only redundant through a superclass stated in the input or the output, as in ROBOT, and a named superclass only through another named class, so inferred classifications such as `American ⊑ CheeseyPizza` are kept.
 - `reason` declares the object and data properties the output uses, so the output can be loaded on its own: an undeclared property made a property assertion or sub-property axiom read as an annotation.
 - `explain` shows each justification as a tree, as ROBOT does: an axiom is indented under the axiom it builds on. It used to be a flat, alphabetically sorted list.
+- With ELK, the log (stderr) lists the constructs ELK ignores because it doesn't support them, with their number of occurrences ("Potential incompleteness due to occurrences of HasKey"), so it is clear when and why a result may be incomplete. ELK used to log only that the result may be incomplete.
 - Each axiom of an RDF output gets its own blank nodes. Axioms sharing a class expression (e.g. the restrictions `elk_emr` infers) shared one blank node, which OWL 2's mapping to RDF does not allow.
 
 ### Fixed
@@ -23,6 +24,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - With `--include-indirect false`, `ClassAssertion` only gave one of several equivalent direct types (e.g. `DryWhiteWine` but not the equivalent `WhiteTableWine`); it now gives all of them, as ROBOT does.
 - `--axiom-generators DisjointClasses` with the `structural` reasoner gave `X disjointWith owl:Thing` ("X is empty", wrong) for classes it reported disjoint with themselves, annotated with an OWLAPI comment. Only the disjointness of two different classes is given now, and none with `owl:Nothing`.
 - `ObjectPropertyDomain`, `ObjectPropertyRange`, `SubObjectProperty` and `SubDataProperty` gave tautologies (`owl:Thing` as domain or range, `owl:topObjectProperty` or `owl:topDataProperty` as super-property) unless tautologies or `owl:Thing` were excluded.
+- `--reasoner hermit` crashed with a `NullPointerException` on an ontology stating that `owl:Thing` is empty (`owl:Thing SubClassOf owl:Nothing`, a bug in HermiT 1.4.5.519); the ontology is now reported as inconsistent, and `explain -M inconsistency` gives that axiom.
+- `explain -M entailment` with ELK reported "No explanations found" for an axiom type ELK can't check (e.g. `SubObjectPropertyOf`): ELK answers "not entailed". Such an axiom is now rejected with an error.
 - `explain --axiom` did not recognise the IRI fragment of an entity with an `rdfs:label` (e.g. pizza's `AmericanHot`, labelled only in Portuguese). Names are labels or IRI fragments, as in ROBOT.
 
 ### Added

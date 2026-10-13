@@ -194,4 +194,20 @@ class ReasonerFactoryHelperTest {
     assertFalse(ReasonerFactoryHelper.isEmr(null));
     assertFalse(ReasonerFactoryHelper.isEmr(""));
   }
+
+  @Test
+  void hermit_ontologyStatingThatOwlThingIsEmpty_isInconsistent() throws Exception {
+    // HermiT 1.4.5.519 itself crashes on this (an empty union OWLAPI 5 rejects).
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(df.getOWLThing(), df.getOWLNothing()));
+
+    OWLReasoner reasoner = ReasonerFactoryHelper.getReasonerFactory("hermit").createReasoner(onto);
+    try {
+      assertFalse(reasoner.isConsistent());
+    } finally {
+      reasoner.dispose();
+    }
+  }
 }
