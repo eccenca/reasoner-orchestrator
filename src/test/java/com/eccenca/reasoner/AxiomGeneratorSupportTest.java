@@ -273,7 +273,24 @@ class AxiomGeneratorSupportTest {
           ObjectProperty: hasRoleIn Domain: Professor or Student
           """,
           df -> df.getOWLObjectPropertyDomainAxiom(op(df, "hasRoleIn"), c(df, "Person")),
-          AxiomType.OBJECT_PROPERTY_DOMAIN, HERMIT_JFACT));
+          AxiomType.OBJECT_PROPERTY_DOMAIN, HERMIT_JFACT),
+      // Not in OWLAPI: an eccenca-reasoner generator.
+      new Example("SameIndividual", "SameIndividual", """
+          ObjectProperty: hasEmail Characteristics: InverseFunctional
+          Individual: mail1
+          Individual: anna Facts: hasEmail mail1
+          Individual: annaSmith Facts: hasEmail mail1
+          """,
+          df -> df.getOWLSameIndividualAxiom(i(df, "anna"), i(df, "annaSmith")),
+          AxiomType.SAME_INDIVIDUAL, HERMIT_JFACT),
+      // Not in OWLAPI: an eccenca-reasoner generator.
+      new Example("DataPropertyDomain", "DataPropertyDomain", """
+          Class: Student
+          DataProperty: studentNumber Domain: Student
+          DataProperty: enrollmentNumber SubPropertyOf: studentNumber
+          """,
+          df -> df.getOWLDataPropertyDomainAxiom(dp(df, "enrollmentNumber"), c(df, "Student")),
+          AxiomType.DATA_PROPERTY_DOMAIN, HERMIT_JFACT));
 
   private static final List<DirectExample> DIRECT_EXAMPLES = List.of(
       new DirectExample("SubClass", "SubClass", """

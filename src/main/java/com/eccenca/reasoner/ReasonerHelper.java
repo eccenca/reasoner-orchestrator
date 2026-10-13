@@ -71,6 +71,10 @@ public class ReasonerHelper {
                 return new InferredObjectPropertyRangeAxiomGenerator();
             case "objectpropertydomain":
                 return new InferredObjectPropertyDomainAxiomGenerator();
+            case "sameindividual":
+                return new InferredSameIndividualAxiomGenerator();
+            case "datapropertydomain":
+                return new InferredDataPropertyDomainAxiomGenerator();
             case "subobjectproperty":
                 return direct ? new InferredSubObjectPropertyAxiomGeneratorWithoutTop()
                         : new InferredSubObjectPropertyAxiomGeneratorIncludingIndirect();
@@ -309,6 +313,48 @@ public class ReasonerHelper {
         @Override
         public String getLabel() {
             return "Object property domains";
+        }
+    }
+
+    /**
+     * Same-individual generator: owl:sameAs between individuals the reasoner finds identical,
+     * e.g. through a functional or inverse functional property or a key. OWLAPI has no generator
+     * for this. Pairwise, so that an asserted owl:sameAs pair is recognized as a duplicate.
+     */
+    private static class InferredSameIndividualAxiomGenerator
+            extends InferredIndividualAxiomGenerator<OWLSameIndividualAxiom> {
+        @Override
+        protected void addAxioms(OWLNamedIndividual entity, OWLReasoner reasoner,
+                OWLDataFactory dataFactory, Set<OWLSameIndividualAxiom> result) {
+            reasoner.getSameIndividuals(entity).entities()
+                    .filter(other -> !other.equals(entity))
+                    .forEach(other -> result.add(dataFactory.getOWLSameIndividualAxiom(entity, other)));
+        }
+
+        @Override
+        public String getLabel() {
+            return "Same individuals";
+        }
+    }
+
+    /**
+     * Data property domain generator - the data property counterpart of the object property
+     * domain generator, driven by the reasoner's getDataPropertyDomains(p, direct). OWLAPI's
+     * reasoner interface has no query for data property ranges, so there is no range generator.
+     */
+    private static class InferredDataPropertyDomainAxiomGenerator
+            extends InferredDataPropertyAxiomGenerator<OWLDataPropertyDomainAxiom> {
+        @Override
+        protected void addAxioms(OWLDataProperty entity, OWLReasoner reasoner,
+                OWLDataFactory dataFactory, Set<OWLDataPropertyDomainAxiom> result) {
+            reasoner.getDataPropertyDomains(entity, true).entities()
+                    .filter(domain -> !domain.isOWLThing())
+                    .forEach(domain -> result.add(dataFactory.getOWLDataPropertyDomainAxiom(entity, domain)));
+        }
+
+        @Override
+        public String getLabel() {
+            return "Data property domains";
         }
     }
 }

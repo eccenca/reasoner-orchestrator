@@ -294,4 +294,40 @@ class ReasonerHelperTest {
     assertFalse(objectAxioms.stream().anyMatch(
         ax -> ax.containsEntityInSignature(df.getOWLTopObjectProperty())), objectAxioms.toString());
   }
+
+  // === generators not in OWLAPI ================================================================
+
+  @Test
+  void sameindividual_emitsPairsOfDifferentIndividuals() throws Exception {
+    // hasEmail is inverse functional: a, b and c, sharing mail m, are the same individual.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLObjectProperty hasEmail = df.getOWLObjectProperty(IRI.create(NS + "hasEmail"));
+    manager.addAxiom(onto, df.getOWLInverseFunctionalObjectPropertyAxiom(hasEmail));
+    OWLNamedIndividual m = df.getOWLNamedIndividual(IRI.create(NS + "m"));
+    OWLNamedIndividual a = df.getOWLNamedIndividual(IRI.create(NS + "a"));
+    OWLNamedIndividual b = df.getOWLNamedIndividual(IRI.create(NS + "b"));
+    OWLNamedIndividual c = df.getOWLNamedIndividual(IRI.create(NS + "c"));
+    for (OWLNamedIndividual x : List.of(a, b, c)) {
+      manager.addAxiom(onto, df.getOWLObjectPropertyAssertionAxiom(hasEmail, x, m));
+    }
+
+    Set<? extends OWLAxiom> axioms = generate("sameindividual", true, onto, HERMIT);
+
+    assertEquals(Set.of(df.getOWLSameIndividualAxiom(a, b), df.getOWLSameIndividualAxiom(a, c),
+        df.getOWLSameIndividualAxiom(b, c)), axioms);
+  }
+
+  @Test
+  void datapropertydomain_owlThing_isNotEmitted() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    manager.addAxiom(onto, df.getOWLDeclarationAxiom(
+        df.getOWLDataProperty(IRI.create(NS + "d"))));
+
+    assertEquals(Set.of(), generate("datapropertydomain", true, onto, HERMIT));
+  }
 }
+

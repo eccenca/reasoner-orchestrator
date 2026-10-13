@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Added
 
+- Axiom generators `SameIndividual` (`owl:sameAs` between individuals the reasoner finds identical, e.g. through inverse functional properties or keys) and `DataPropertyDomain` (the domains of data properties, like `ObjectPropertyDomain` for object properties). Neither is in OWLAPI or ROBOT; both need HermiT or JFact.
 - `mvn package` writes a CycloneDX SBOM of the bundled libraries (`target/eccenca-reasoner.cdx.json`), which `task check:trivy` scans as well: libraries without Maven metadata are invisible to a scan of the shaded jar.
 
 ## [0.0.2] 2026-10-12
