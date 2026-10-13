@@ -1,5 +1,7 @@
 package com.eccenca.reasoner;
 
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.semanticweb.elk.owlapi.ElkReasonerFactory;
@@ -12,6 +14,7 @@ import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.model.OWLSubClassOfAxiom;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
+import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -432,4 +435,36 @@ class ReasonOperationTest {
     // C1..C9 for every individual; C0 is asserted (a duplicate), owl:Thing excluded
     assertEquals(individuals * (depth - 1), output.getAxiomCount(AxiomType.CLASS_ASSERTION));
   }
+
+  @Test
+  void elk_logsTheConstructsItIgnores() throws Exception {
+    // ELK reports what it ignores at INFO under this logger, which logback.xml lets through
+    // (the rest of ELK stays at WARN); the cmem plugin shows these lines in the task log.
+    ch.qos.logback.classic.Logger incompleteness = (ch.qos.logback.classic.Logger)
+        LoggerFactory.getLogger("org.semanticweb.elk.reasoner.completeness.Incompleteness");
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    incompleteness.addAppender(appender);
+    try {
+      OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+      OWLDataFactory df = manager.getOWLDataFactory();
+      OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+      OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+      manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, df.getOWLClass(IRI.create(NS + "B"))));
+      manager.addAxiom(onto, df.getOWLHasKeyAxiom(a,
+          df.getOWLObjectProperty(IRI.create(NS + "p"))));
+
+      ReasonOperation.reasonCreateNewOntology(
+          onto, new ElkReasonerFactory(), ReasonOperation.getDefaultOptions());
+
+      assertTrue(appender.list.stream()
+              .anyMatch(e -> e.getFormattedMessage().contains("occurrences of HasKey")),
+          appender.list.toString());
+    } finally {
+      incompleteness.detachAppender(appender);
+    }
+    assertFalse(LoggerFactory.getLogger("org.semanticweb.elk.reasoner").isInfoEnabled(),
+        "the rest of ELK stays at WARN");
+  }
 }
+
