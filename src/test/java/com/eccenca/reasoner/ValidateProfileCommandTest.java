@@ -14,6 +14,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for the "validate-profile" command line, and in particular its stdout contract: stdout
@@ -126,4 +127,63 @@ class ValidateProfileCommandTest {
     assertEquals("Unknown argument: --verbose", e.getMessage());
     assertEquals(List.of(), stdoutLines());
   }
+
+  // --- what OWL 2 requires of the RDF graph itself (RdfSpeciesCheck) -------------------------
+
+  @Test
+  void withoutOntologyHeader_isOnlyFull() throws Exception {
+    ValidateProfileCommand.run(new String[] {"--input",
+        input(SIMPLE_TTL.replace("<http://example.org/test> a owl:Ontology .", ""))});
+    assertEquals(List.of("Full"), stdoutLines());
+  }
+
+  @Test
+  void withTwoOntologyHeaders_isOnlyFull() throws Exception {
+    ValidateProfileCommand.run(new String[] {"--input",
+        input(SIMPLE_TTL + "<http://example.org/other> a owl:Ontology .\n")});
+    assertEquals(List.of("Full"), stdoutLines());
+  }
+
+  @Test
+  void withAnUndeclaredClass_isOnlyFull() throws Exception {
+    // OWLAPI's parser fills in the missing declaration of B; the RDF graph lacks it.
+    ValidateProfileCommand.run(new String[] {"--input",
+        input(PREFIXES + ":A a owl:Class ; rdfs:subClassOf :B .\n")});
+    assertEquals(List.of("Full"), stdoutLines());
+  }
+
+  @Test
+  void propertyDeclaredTheOwl1Way_isDeclared() throws Exception {
+    // OWL 2 mapping, Table 6: owl:SymmetricProperty also declares an object property.
+    ValidateProfileCommand.run(new String[] {"--input",
+        input(PREFIXES + ":p a owl:SymmetricProperty .\n:x :p :y .\n")});
+    assertTrue(stdoutLines().contains("DL"), stdoutLines().toString());
+  }
+
+  @Test
+  void emptyImportedDocument_isNotOnlyFull() throws Exception {
+    // The cmem plugin writes an empty file for a missing import it is told to ignore.
+    Path empty = Files.writeString(tmp.resolve("missing.nt"), "");
+    Path catalog = Files.writeString(tmp.resolve("catalog-v001.xml"), String.join("\n",
+        "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">",
+        "  <uri name=\"http://example.org/missing\" uri=\"" + empty.getFileName() + "\"/>",
+        "</catalog>"));
+    String ttl = SIMPLE_TTL.replace("<http://example.org/test> a owl:Ontology .",
+        "<http://example.org/test> a owl:Ontology ; owl:imports <http://example.org/missing> .");
+
+    ValidateProfileCommand.run(new String[] {"--input", input(ttl),
+        "--catalog", catalog.toString()});
+
+    assertEquals(List.of("Full", "DL", "EL", "QL", "RL"), stdoutLines());
+  }
+
+  @Test
+  void singleProfile_respectsTheRdfConditionsToo() throws Exception {
+    String noHeader = input(SIMPLE_TTL.replace("<http://example.org/test> a owl:Ontology .", ""));
+    ValidateProfileCommand.run(new String[] {"--input", noHeader, "--profile", "DL"});
+    assertEquals(List.of(), stdoutLines());
+    ValidateProfileCommand.run(new String[] {"--input", noHeader, "--profile", "Full"});
+    assertEquals(List.of("Full"), stdoutLines());
+  }
 }
+

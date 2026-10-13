@@ -2,7 +2,6 @@ package com.eccenca.reasoner;
 
 import com.eccenca.reasoner.util.IOHelper;
 import org.semanticweb.owlapi.model.OWLOntology;
-import org.semanticweb.owlapi.profiles.OWLProfileReport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -71,13 +70,11 @@ public final class ValidateProfileCommand {
     if (profile != null) {
       // Print the canonical spelling ("EL", not whatever case was typed) per the contract above.
       profile = ValidateProfileOperation.canonicalName(profile);
-      OWLProfileReport report = ValidateProfileOperation.check(ontology, profile);
-      if (report.isInProfile()) {
+      if (ValidateProfileOperation.inProfile(ontology, profile)) {
         logger.info("Ontology is in the OWL 2 {} profile.", profile);
         System.out.println(profile);
       } else {
-        logger.info("Ontology is NOT in the OWL 2 {} profile ({} violation(s)).",
-            profile, report.getViolations().size());
+        logger.info("Ontology is NOT in the OWL 2 {} profile.", profile);
       }
     } else {
       List<String> valid = ValidateProfileOperation.validProfiles(ontology);

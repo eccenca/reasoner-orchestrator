@@ -35,7 +35,8 @@ reduction is a trailing option on the same invocation (see `--reduce` below).
 The output declares the object and data properties it uses, so it can be loaded on its own (an
 undeclared property would make a property assertion read as an annotation); other entities are not
 declared. Each axiom gets its own blank nodes for anonymous class and property expressions, also
-where several axioms share an expression (e.g. the restrictions `elk_emr` infers).
+where several axioms share an expression (e.g. the restrictions `elk_emr` infers), so that in a
+triple store removing or changing one axiom's triples doesn't affect another axiom.
 
 ```
 java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options] --output <file>
@@ -145,11 +146,19 @@ Profiles are checked in the order Full, DL, EL, QL, RL. Every profile other than
 sub-language of Full, so if an ontology is not even in OWL 2 Full it cannot be in any of the
 others, and the remaining checks are skipped.
 
-The profiles refer to the ontology as OWLAPI parses it, as in ROBOT. An RDF graph that is only
-OWL 2 Full because of RDF-level constructs, such as statements about the OWL vocabulary itself
-(e.g. `owl:Thing` used as an individual), can be reported as DL: OWLAPI absorbs or drops such
-statements while parsing, and a DL reasoner then works on that interpretation. In the W3C OWL 2
-conformance tests this concerns 27 of the tests for the RDF-based semantics.
+OWLAPI's profile checkers work on the ontology as OWLAPI's lenient parser built it: it fills in
+missing declarations and accepts documents without an ontology header. So before them, every RDF
+document of the imports closure read from a file is checked for what OWL 2's mapping to RDF
+requires of the graph itself: exactly one ontology header (a node of type `owl:Ontology`; empty
+documents are exempt), and a declaration of every class, property and datatype (named
+individuals need none; the OWL 1 forms such as `owl:SymmetricProperty` count). An RDF graph
+violating this is only OWL 2 Full, and the reason is logged as a warning ("Only OWL 2 Full: ...").
+This reads each document once more as a stream (on 800,000 triples: 6.5 s instead of 5.3 s).
+
+Other RDF-level constructs are not checked, e.g. statements about the OWL vocabulary itself; a
+graph that is only OWL 2 Full because of them can still be reported as DL. In the W3C OWL 2
+conformance tests, the check corrects 25 of the 27 such tests; the one DL test without an
+ontology header (WebOnt-I5.5-005, from OWL 1) is now reported as Full only.
 
 ```
 java -jar eccenca-reasoner.jar validate-profile --input <file> [--catalog <file>] [--profile <name>]

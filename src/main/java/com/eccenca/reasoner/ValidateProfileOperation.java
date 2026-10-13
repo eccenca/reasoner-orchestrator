@@ -22,6 +22,10 @@ import java.util.Map;
  * Profiles are checked in the order Full, DL, EL, QL, RL. Every profile other than Full is a
  * sub-language of Full, so if an ontology is not even in OWL 2 Full it cannot be in any of the
  * others.
+ *
+ * OWLAPI's checkers work on the ontology as OWLAPI's lenient parser built it. The conditions
+ * OWL 2 puts on the RDF graph itself (an ontology header, declarations) are checked first by
+ * {@link RdfSpeciesCheck}: an RDF graph violating them is only OWL 2 Full.
  */
 public final class ValidateProfileOperation {
 
@@ -57,7 +61,11 @@ public final class ValidateProfileOperation {
    */
   public static List<String> validProfiles(OWLOntology ontology) {
     List<String> valid = new ArrayList<>();
+    boolean onlyFull = !rdfConditionsHold(ontology);
     for (Map.Entry<String, Profiles> entry : PROFILES.entrySet()) {
+      if (onlyFull && !"Full".equals(entry.getKey())) {
+        break;
+      }
       OWLProfileReport report = entry.getValue().checkOntology(ontology);
       if (report.isInProfile()) {
         valid.add(entry.getKey());
@@ -68,6 +76,31 @@ public final class ValidateProfileOperation {
       }
     }
     return valid;
+  }
+
+  /**
+   * Whether the ontology is in the named profile: as {@link #check}, and for any profile but Full
+   * also the conditions OWL 2 puts on the RDF graph (see {@link RdfSpeciesCheck}).
+   */
+  public static boolean inProfile(OWLOntology ontology, String profileName) {
+    String name = canonicalName(profileName);
+    if (!"Full".equals(name) && !rdfConditionsHold(ontology)) {
+      return false;
+    }
+    return check(ontology, name).isInProfile();
+  }
+
+  /** Whether the RDF graph meets OWL 2 DL's conditions; logs what it violates. */
+  private static boolean rdfConditionsHold(OWLOntology ontology) {
+    List<String> violations = RdfSpeciesCheck.violations(ontology);
+    int shown = Math.min(violations.size(), 10);
+    for (String violation : violations.subList(0, shown)) {
+      logger.warn("Only OWL 2 Full: {}", violation);
+    }
+    if (violations.size() > shown) {
+      logger.warn("Only OWL 2 Full: ... {} more violations", violations.size() - shown);
+    }
+    return violations.isEmpty();
   }
 
   /**

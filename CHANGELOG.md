@@ -9,11 +9,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Changed
 
+- `validate-profile` checks what OWL 2 requires of the RDF graph itself, which OWLAPI's lenient parser hides: exactly one ontology header per document and a declaration of every class, property and datatype. A graph violating this is only OWL 2 Full, with the reason logged as a warning; such graphs used to be reported as DL.
 - `--reduce` also removes redundant anonymous superclasses, as ROBOT's `reduce` does, e.g. the existential restrictions of `--reasoner elk_emr`: an inferred `A ⊑ p some B` next to `A ⊑ p some C` with `C ⊑ B`, next to `A ⊑ D` with `D ⊑ p some B`, or next to the input's `A ⊑ q some B` with `q ⊑ p`. It used to keep all of them. An edge is only redundant through a superclass stated in the input or the output, as in ROBOT, and a named superclass only through another named class, so inferred classifications such as `American ⊑ CheeseyPizza` are kept.
 - `reason` declares the object and data properties the output uses, so the output can be loaded on its own: an undeclared property made a property assertion or sub-property axiom read as an annotation.
 - `explain` shows each justification as a tree, as ROBOT does: an axiom is indented under the axiom it builds on. It used to be a flat, alphabetically sorted list.
 - With ELK, the log (stderr) lists the constructs ELK ignores because it doesn't support them, with their number of occurrences ("Potential incompleteness due to occurrences of HasKey"), so it is clear when and why a result may be incomplete. ELK used to log only that the result may be incomplete.
-- Each axiom of an RDF output gets its own blank nodes. Axioms sharing a class expression (e.g. the restrictions `elk_emr` infers) shared one blank node, which OWL 2's mapping to RDF does not allow.
+- Each axiom of an RDF output gets its own blank nodes. Axioms sharing a class expression (e.g. the restrictions `elk_emr` infers) shared one blank node; OWL 2's mapping to RDF allows that, but in a triple store, removing or changing one axiom's triples then changed the others.
 
 ### Fixed
 

@@ -411,8 +411,9 @@ public class IOHelper {
      * Give each axiom its own copy of its anonymous class and property expressions. OWLAPI's RDF
      * writer maps an anonymous expression to a blank node by object identity, so axioms sharing
      * one expression object (as elk_emr's materialized restrictions do) would share one blank
-     * node, which OWL 2's mapping to RDF does not allow. The axioms stay equal; only the objects
-     * in the ontology are replaced.
+     * node. OWL 2's mapping to RDF allows that, but it ties the axioms together: in a triple
+     * store, removing or changing one axiom's triples would change the others. The axioms stay
+     * equal; only the objects in the ontology are replaced.
      */
     static void unshareAnonymousExpressions(OWLOntology ontology) {
         OWLOntologyManager manager = ontology.getOWLOntologyManager();
