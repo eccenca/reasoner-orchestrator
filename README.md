@@ -215,9 +215,11 @@ inverse properties or disjointness of three or more classes are written to RDF w
 
 - `hermit`: HermiT, complete for OWL 2 DL. In the W3C OWL 2 conformance tests it gave no wrong
   answer; on two deliberately hard tests it did not finish within 10 minutes. Neither `reason`
-  nor `explain` has a time limit. HermiT 1.4.5.519 itself crashes on an ontology stating that
-  `owl:Thing` is empty (`owl:Thing SubClassOf owl:Nothing`); eccenca-reasoner reports it as
-  inconsistent instead.
+  nor `explain` has a time limit. HermiT 1.4.5.519 itself crashes on a union whose operands all
+  simplify to `owl:Nothing`, as in an ontology stating that `owl:Thing` is empty
+  (`owl:Thing SubClassOf owl:Nothing`): eccenca-reasoner reports that ontology as inconsistent
+  instead. Any other such union, e.g. `p some (owl:Nothing or (q some owl:Nothing))`, ends the run
+  with an error naming the cause; replace it with `owl:Nothing`, or use `jfact`.
 - `elk`: ELK, complete for classification and instance checking in OWL 2 EL. It ignores axioms
   it doesn't support, and the log (stderr) lists them by kind ("Potential incompleteness due to
   occurrences of HasKey"): everything outside OWL 2 EL, and within it keys

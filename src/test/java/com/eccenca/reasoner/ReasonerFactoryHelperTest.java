@@ -17,6 +17,7 @@ import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.reasoner.InferenceType;
 import org.semanticweb.owlapi.reasoner.OWLReasoner;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
+import org.semanticweb.owlapi.reasoner.ReasonerInternalException;
 import org.semanticweb.owlapi.reasoner.structural.StructuralReasonerFactory;
 import uk.ac.manchester.cs.jfact.JFactFactory;
 
@@ -202,6 +203,66 @@ class ReasonerFactoryHelperTest {
     OWLDataFactory df = manager.getOWLDataFactory();
     OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
     manager.addAxiom(onto, df.getOWLSubClassOfAxiom(df.getOWLThing(), df.getOWLNothing()));
+
+    OWLReasoner reasoner = ReasonerFactoryHelper.getReasonerFactory("hermit").createReasoner(onto);
+    try {
+      assertFalse(reasoner.isConsistent());
+    } finally {
+      reasoner.dispose();
+    }
+  }
+
+  /**
+   * A SubClassOf p some (owl:Nothing or (q some owl:Nothing)), B SubClassOf A and an individual:
+   * consistent, only A and B are unsatisfiable. HermiT crashes on the nested union as on an axiom
+   * stating that owl:Thing is empty, but that is no reason to call the ontology inconsistent.
+   */
+  private static OWLOntology nestedUnionSimplifyingToEmpty(OWLOntologyManager manager)
+      throws Exception {
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, df.getOWLObjectSomeValuesFrom(
+        df.getOWLObjectProperty(IRI.create(NS + "p")),
+        df.getOWLObjectUnionOf(df.getOWLNothing(), df.getOWLObjectSomeValuesFrom(
+            df.getOWLObjectProperty(IRI.create(NS + "q")), df.getOWLNothing())))));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(df.getOWLClass(IRI.create(NS + "B")), a));
+    manager.addAxiom(onto, df.getOWLClassAssertionAxiom(df.getOWLThing(),
+        df.getOWLNamedIndividual(IRI.create(NS + "b"))));
+    return onto;
+  }
+
+  @Test
+  void hermit_nestedUnionSimplifyingToEmpty_isAnErrorNotAnInconsistency() throws Exception {
+    OWLOntology onto = nestedUnionSimplifyingToEmpty(OWLManager.createOWLOntologyManager());
+    OWLReasonerFactory factory = ReasonerFactoryHelper.getReasonerFactory("hermit");
+    ReasonerInternalException e =
+        assertThrows(ReasonerInternalException.class, () -> factory.createReasoner(onto));
+    assertTrue(e.getMessage().contains("simplifies to an empty one"), e.getMessage());
+  }
+
+  @Test
+  void hermit_nestedUnionAndOwlThingStatedEmpty_isInconsistent() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = nestedUnionSimplifyingToEmpty(manager);
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(df.getOWLThing(), df.getOWLNothing()));
+
+    OWLReasoner reasoner = ReasonerFactoryHelper.getReasonerFactory("hermit").createReasoner(onto);
+    try {
+      assertFalse(reasoner.isConsistent());
+    } finally {
+      reasoner.dispose();
+    }
+  }
+
+  @Test
+  void hermit_owlThingEquivalentToOwlNothing_isInconsistent() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    manager.addAxiom(onto,
+        df.getOWLEquivalentClassesAxiom(df.getOWLThing(), df.getOWLNothing()));
 
     OWLReasoner reasoner = ReasonerFactoryHelper.getReasonerFactory("hermit").createReasoner(onto);
     try {
