@@ -66,7 +66,7 @@ public final class ExplainOperation {
       if (value == null) {
         return ENTAILMENT;
       }
-      switch (value.trim().toLowerCase()) {
+      switch (value.trim().toLowerCase(Locale.ROOT)) {
         case "entailment":
           return ENTAILMENT;
         case "inconsistency":

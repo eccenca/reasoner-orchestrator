@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- Names of axiom generators, reasoners, modes and options were lower-cased with the JVM's default locale: with a Turkish one, e.g. `-A InverseObjectProperties` was an unknown generator (a dotless "ı"). They are now compared independently of the locale.
+
 ## [0.0.3] 2026-10-14
 
 ### Changed

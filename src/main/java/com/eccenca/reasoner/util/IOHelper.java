@@ -353,7 +353,7 @@ public class IOHelper {
             parent.mkdirs();
         }
         try (OutputStream file = new BufferedOutputStream(
-                outputFile.getName().toLowerCase().endsWith(".gz")
+                outputFile.getName().toLowerCase(Locale.ROOT).endsWith(".gz")
                         ? new GZIPOutputStream(new FileOutputStream(outputFile))
                         : new FileOutputStream(outputFile))) {
             if (skolemizer != null) {
@@ -546,7 +546,7 @@ public class IOHelper {
      * Get the format name from a file name.
      */
     private static String getFormatName(File file) {
-        String name = file.getName().toLowerCase();
+        String name = file.getName().toLowerCase(Locale.ROOT);
         if (name.endsWith(".gz")) {
             name = name.substring(0, name.lastIndexOf("."));
         }

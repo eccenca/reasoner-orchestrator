@@ -1,5 +1,6 @@
 package com.eccenca.reasoner.util;
 
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -35,7 +36,7 @@ public class OptionsHelper {
         if (value == null) {
             return false;
         }
-        value = value.trim().toLowerCase();
+        value = value.trim().toLowerCase(Locale.ROOT);
         return value.equals("true") || value.equals("yes");
     }
 }

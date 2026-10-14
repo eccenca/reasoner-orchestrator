@@ -40,7 +40,7 @@ public class ReasonerHelper {
      */
     private static InferredAxiomGenerator<? extends OWLAxiom> getInferredAxiomGenerator(
             String axGenerator, boolean direct) {
-        switch (axGenerator.toLowerCase()) {
+        switch (axGenerator.toLowerCase(Locale.ROOT)) {
             case "subclass":
             case "":
                 return direct ? new InferredSubClassAxiomGenerator()

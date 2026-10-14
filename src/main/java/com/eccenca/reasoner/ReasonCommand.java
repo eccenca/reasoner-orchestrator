@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -121,7 +122,7 @@ public final class ReasonCommand {
           break;
         case "--exclude-tautologies":
           // Not a plain boolean: "false" | "true" (hermit-based) | "structural" | "all"
-          o.excludeTautologies = Args.requireValue(args, ++i, arg).toLowerCase();
+          o.excludeTautologies = Args.requireValue(args, ++i, arg).toLowerCase(Locale.ROOT);
           if (!TAUTOLOGY_MODES.contains(o.excludeTautologies)) {
             throw new IllegalArgumentException("Invalid value for --exclude-tautologies: \""
                 + args[i] + "\" (expected one of: false, true, all, structural)");
