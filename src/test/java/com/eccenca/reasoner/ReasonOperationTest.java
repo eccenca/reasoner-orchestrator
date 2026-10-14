@@ -4,6 +4,8 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.semanticweb.elk.owlapi.ElkReasonerFactory;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.AxiomType;
@@ -402,6 +404,27 @@ class ReasonOperationTest {
     assertTrue(output.containsAxiom(df.getOWLSubClassOfAxiom(c, df.getOWLNothing())));
     assertFalse(output.containsAxiom(df.getOWLSubClassOfAxiom(c, d)),
         "an unsatisfiable class must not be listed under every other class");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"false", "true"})
+  void unsatisfiableClass_owlNothingIsNotStatedToBeItsOwnSubclass(String includeIndirect)
+      throws Exception {
+    // OWLAPI's direct generator states C ⊑ owl:Nothing for every unsatisfiable class C, and
+    // stated owl:Nothing ⊑ owl:Nothing too.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = cls(df, "A");
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, cls(df, "B")));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, df.getOWLNothing()));
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(
+        input, REASONER_FACTORY, optionsWith("include-indirect", includeIndirect));
+
+    assertFalse(output.containsAxiom(
+        df.getOWLSubClassOfAxiom(df.getOWLNothing(), df.getOWLNothing())),
+        output.axioms().toList().toString());
   }
 
   // --- performance: collecting the inferred axioms must stay linear -------------------------

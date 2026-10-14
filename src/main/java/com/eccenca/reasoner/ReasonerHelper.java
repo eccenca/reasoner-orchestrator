@@ -21,7 +21,7 @@ public class ReasonerHelper {
 
         if (axGenerators == null || axGenerators.isEmpty()) {
             if (direct) {
-                gens.add(new InferredSubClassAxiomGenerator());
+                gens.add(new InferredSubClassAxiomGeneratorWithoutNothing());
             } else {
                 gens.add(new InferredSubClassAxiomGeneratorIncludingIndirect());
             }
@@ -43,7 +43,7 @@ public class ReasonerHelper {
         switch (axGenerator.toLowerCase(Locale.ROOT)) {
             case "subclass":
             case "":
-                return direct ? new InferredSubClassAxiomGenerator()
+                return direct ? new InferredSubClassAxiomGeneratorWithoutNothing()
                         : new InferredSubClassAxiomGeneratorIncludingIndirect();
             case "disjointclasses":
                 return new InferredDisjointClassesAxiomGeneratorOfTwoClasses();
@@ -183,6 +183,22 @@ public class ReasonerHelper {
                 Set<OWLSubDataPropertyOfAxiom> result) {
             super.addAxioms(entity, reasoner, df, result);
             result.remove(df.getOWLSubDataPropertyOfAxiom(entity, df.getOWLTopDataProperty()));
+        }
+    }
+
+    /**
+     * OWLAPI's direct subclass generator, without the tautology owl:Nothing ⊑ owl:Nothing: it
+     * states C ⊑ owl:Nothing for every unsatisfiable class C, owl:Nothing included. The
+     * generator including indirect superclasses leaves owl:Nothing out too.
+     */
+    private static class InferredSubClassAxiomGeneratorWithoutNothing
+            extends InferredSubClassAxiomGenerator {
+        @Override
+        protected void addAxioms(OWLClass entity, OWLReasoner reasoner, OWLDataFactory df,
+                Set<OWLSubClassOfAxiom> result) {
+            if (!entity.isOWLNothing()) {
+                super.addAxioms(entity, reasoner, df, result);
+            }
         }
     }
 

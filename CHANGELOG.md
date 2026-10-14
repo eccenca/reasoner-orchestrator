@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - `explain` copied labels, literals and IRIs into the Markdown as they are, so e.g. a label with `[`, `*` or a line break, a literal containing a Markdown link, or an IRI with an unbalanced parenthesis broke the explanation's formatting. They are now escaped. Axioms that Manchester syntax breaks into two lines are now one line, so they stay in the tree.
 - A Turtle input (`.ttl`) lost the backslash of escapes in strings: OWLAPI's Turtle parser read `"a\nb"` as `"anb"`, and likewise `\t`, `\r`, `\b`, `\f` and `\U`, so such literals came out changed, e.g. in `explain --output`. Turtle is now read with RDF4J's parser, which OWLAPI also includes.
 - `explain --axiom` couldn't name an entity by a label with spaces: a name in single quotes, as Manchester syntax writes such names (`'Vegetarian Pizza'`), wasn't resolved.
+- `reason` with the `subclass` generator stated `owl:Nothing SubClassOf owl:Nothing` (unless tautologies were excluded) when the input mentions `owl:Nothing`: OWLAPI's generator of direct subclasses states it for every unsatisfiable class, `owl:Nothing` included. With `--include-indirect true`, it was already left out.
 
 ## [0.0.3] 2026-10-14
 
