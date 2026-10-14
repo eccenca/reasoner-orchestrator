@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 - Option `--local-imports-only` for `reason`, `explain` and `validate-profile`: an import that is neither in the catalog nor a local file is an error, instead of being fetched from its IRI (e.g. from the web), so the input can't make the reasoner send requests to arbitrary addresses.
 
+### Changed
+
+- `reason`: an error of the reasoner while generating axioms ends the run with an error (exit code 1). It used to be logged as a warning, and the output, written as if successful, lacked the axioms of that generator. Only a generator the reasoner doesn't support (e.g. `propertyassertion` with ELK) is still skipped with a warning.
+
 ### Fixed
 
 - `--reasoner hermit` reported a consistent ontology as inconsistent if a nested union simplifies to an empty one, e.g. `A SubClassOf p some (owl:Nothing or (q some owl:Nothing))`, which only makes `A` unsatisfiable: HermiT 1.4.5.519 crashes on it as on an axiom stating that `owl:Thing` is empty, and every such crash was taken for that. Only an ontology that states that `owl:Thing` is empty is now reported as inconsistent; any other such crash ends the run with an error naming the cause.
