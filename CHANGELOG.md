@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Changed
+
+- `task tool:trivy` and the GitLab CI install Trivy and Task from their release archives, checked against the release's checksums, whose own checksum is pinned. They used to run install scripts from the web, Trivy's from its `main` branch.
+
 ### Fixed
 
 - Names of axiom generators, reasoners, modes and options were lower-cased with the JVM's default locale: with a Turkish one, e.g. `-A InverseObjectProperties` was an unknown generator (a dotless "ı"). They are now compared independently of the locale.
