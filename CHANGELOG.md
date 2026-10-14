@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Changed
+
+- `reason`: an error of the reasoner while generating axioms ends the run with an error (exit code 1). It used to be logged as a warning, and the output, written as if successful, lacked the axioms of that generator. Only a generator the reasoner doesn't support (e.g. `propertyassertion` with ELK) is still skipped with a warning.
+
 ## [0.0.3] 2026-10-14
 
 ### Changed

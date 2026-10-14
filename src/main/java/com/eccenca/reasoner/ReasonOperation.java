@@ -105,11 +105,16 @@ public class ReasonOperation {
     for (InferredAxiomGenerator<? extends OWLAxiom> gen : gens) {
       try {
         inferred.addAll(gen.createAxioms(dataFactory, reasoner));
+      } catch (UnsupportedOperationException | UnsupportedEntailmentTypeException e) {
+        // A reasoner that doesn't support a generator (e.g. ELK and property assertions) only
+        // skips that generator, as fillOntology does.
+        logger.warn("{} does not support generating {} axioms; skipped.", reasoner.getReasonerName(),
+            gen.getLabel());
       } catch (RuntimeException e) {
-        // Same as fillOntology: a reasoner that doesn't support a generator (e.g. ELK and
-        // property assertions) only skips that generator.
-        logger.warn("Error generating {} axioms using {}, version {}", gen.getLabel(),
-            reasoner.getReasonerName(), reasoner.getReasonerVersion(), e);
+        // Anything else is an error of the reasoner: the result would be incomplete.
+        throw new IllegalStateException("Error generating " + gen.getLabel() + " axioms using "
+            + reasoner.getReasonerName() + ", version " + reasoner.getReasonerVersion() + ": " + e,
+            e);
       }
     }
 
