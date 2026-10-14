@@ -198,6 +198,9 @@ inverse properties or disjointness of three or more classes are written to RDF w
   outgoing triples (nested blank nodes included), the triples pointing to it, and the
   `--skolem-scope`. The same output therefore always gets the same IRIs, which keeps re-runs and
   diffs stable. Two blank nodes only get the same IRI if they would produce identical triples.
+- Blank nodes in a reference cycle, e.g. anonymous individuals that refer to each other, have no
+  such content (OWLAPI writes class expressions without cycles). Their IRIs, and those of the
+  blank nodes connected to them, are random and differ between runs; a warning is logged.
 - The UUID namespace is `uuid5(NAMESPACE_URL, "https://vocab.eccenca.com/reasoner/skolem")` =
   `b4971758-d8b5-5cae-b898-55e5df380a78`.
 - For IRIs that consumers can recognize as replaced blank nodes, use RDF 1.1's well-known path

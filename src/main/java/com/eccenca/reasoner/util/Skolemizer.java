@@ -61,7 +61,8 @@ import java.util.UUID;
  * when they only produce duplicate triples.
  *
  * Blank nodes in a reference cycle (which OWLAPI does not produce for class expressions) have no
- * well-defined content; they get random UUIDs instead, and a warning is logged.
+ * well-defined content. Random UUIDs stand in for it, so the IRIs of these blank nodes, and of the
+ * blank nodes connected to them, differ between runs; a warning is logged.
  */
 public final class Skolemizer {
 
@@ -213,7 +214,8 @@ public final class Skolemizer {
     private final Map<BNode, String> ids = new HashMap<>();
     private final Set<BNode> visitingContent = new HashSet<>();
     private final Set<BNode> visitingIds = new HashSet<>();
-    private final Set<BNode> cyclic = new HashSet<>();
+    /** Random ids of the nodes found in a reference cycle. */
+    private final Map<BNode, String> cyclic = new HashMap<>();
 
     Hashing(Iterable<Statement> statements) {
       for (Statement st : statements) {
@@ -234,8 +236,8 @@ public final class Skolemizer {
         id(node);
       }
       if (!cyclic.isEmpty()) {
-        logger.warn("{} blank node(s) are part of a reference cycle and got random UUIDs.",
-            cyclic.size());
+        logger.warn("Some blank nodes form a reference cycle: their IRIs, and those of the blank "
+            + "nodes connected to them, are random and differ between runs.");
       }
       return ids;
     }
@@ -271,8 +273,8 @@ public final class Skolemizer {
     }
 
     /**
-     * The content of a node if it is known, or "cycle" if the node is being visited; otherwise
-     * null, after pushing a frame that computes it.
+     * The content of a node if it is known, or the node's random id if it is being visited (it is
+     * in a cycle); otherwise null, after pushing a frame that computes it.
      */
     private String enterContent(BNode node, Deque<Frame> stack) {
       String known = content.get(node);
@@ -280,8 +282,8 @@ public final class Skolemizer {
         return known;
       }
       if (!visitingContent.add(node)) {
-        cyclic.add(node);
-        return "cycle";
+        // Unique, so that blank nodes in different cycles don't get the same content.
+        return cyclic.computeIfAbsent(node, k -> UUID.randomUUID().toString());
       }
       stack.push(new Frame(node, outgoing.getOrDefault(node, Collections.emptyList()), null));
       return null;
@@ -309,8 +311,8 @@ public final class Skolemizer {
           stack.pop();
           visitingIds.remove(frame.node);
           Collections.sort(frame.lines);
-          result = cyclic.contains(frame.node)
-              ? UUID.randomUUID().toString()
+          result = cyclic.containsKey(frame.node)
+              ? cyclic.get(frame.node)
               : uuid5(NAMESPACE, VERSION + ":node\n" + scope + "\n" + frame.content + "\n"
                   + String.join("\n", frame.lines)).toString();
           ids.put(frame.node, result);
@@ -320,8 +322,8 @@ public final class Skolemizer {
     }
 
     /**
-     * The id of a node if it is known, or "cycle" if the node is being visited; otherwise null,
-     * after pushing a frame that computes it.
+     * The id of a node if it is known, or its random id if it is being visited (it is in a
+     * cycle); otherwise null, after pushing a frame that computes it.
      */
     private String enterId(BNode node, Deque<Frame> stack) {
       String known = ids.get(node);
@@ -329,8 +331,7 @@ public final class Skolemizer {
         return known;
       }
       if (!visitingIds.add(node)) {
-        cyclic.add(node);
-        return "cycle";
+        return cyclic.computeIfAbsent(node, k -> UUID.randomUUID().toString());
       }
       stack.push(new Frame(node, incoming.getOrDefault(node, Collections.emptyList()),
           content(node)));

@@ -208,6 +208,27 @@ class SkolemizerTest {
     assertTrue(Models.isomorphic(original, deskolemize(result, Skolemizer.DEFAULT_BASE)));
   }
 
+  @Test
+  void blankNodesInDifferentCycles_doNotGetTheSameIri() throws Exception {
+    // _:b1 and _:b2 differ only in the cycles they are in.
+    String nt = String.join("\n",
+        "_:a1 <http://ex.org/knows> _:b1 .",
+        "_:b1 <http://ex.org/knows> _:a1 .",
+        "_:a1 <http://ex.org/likes> <http://ex.org/x> .",
+        "_:a2 <http://ex.org/knows> _:b2 .",
+        "_:b2 <http://ex.org/knows> _:a2 .",
+        "_:a2 <http://ex.org/likes> <http://ex.org/y> .",
+        "");
+    // Whether they got the same IRI used to depend on the order they were visited in, i.e. on
+    // the blank node labels, which differ in each parse.
+    for (int i = 0; i < 20; i++) {
+      Model original = parse(nt);
+      Model result = new Skolemizer(null, null).skolemize(original);
+      assertTrue(Models.isomorphic(original, deskolemize(result, Skolemizer.DEFAULT_BASE)),
+          result.toString());
+    }
+  }
+
   // --- serialized documents ---------------------------------------------------------------------
 
   // --- streaming two-pass variant -------------------------------------------------------------
