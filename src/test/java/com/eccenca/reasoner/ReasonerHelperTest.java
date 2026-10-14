@@ -3,7 +3,6 @@ package com.eccenca.reasoner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.semanticweb.elk.owlapi.ElkReasonerFactory;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLAxiom;
@@ -126,7 +125,6 @@ class ReasonerHelperTest {
 
   private static final String NS = "http://example.org/test#";
 
-  private static final OWLReasonerFactory ELK = new ElkReasonerFactory();
   /** ELK is an EL reasoner and rejects property-hierarchy/domain/range queries; HermiT answers them. */
   private static final OWLReasonerFactory HERMIT = new org.semanticweb.HermiT.ReasonerFactory();
 
@@ -253,7 +251,7 @@ class ReasonerHelperTest {
     assertTrue(axioms.contains(df.getOWLDisjointClassesAxiom(a, b)));
     for (OWLAxiom axiom : axioms) {
       OWLDisjointClassesAxiom disjoint = (OWLDisjointClassesAxiom) axiom;
-      assertEquals(2, disjoint.getClassExpressionsAsList().size(), axiom.toString());
+      assertEquals(2, disjoint.getOperandsAsList().size(), axiom.toString());
       assertFalse(disjoint.containsEntityInSignature(df.getOWLThing()), axiom.toString());
       assertFalse(disjoint.containsEntityInSignature(df.getOWLNothing()), axiom.toString());
     }
