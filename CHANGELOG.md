@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Fixed
 
 - Names of axiom generators, reasoners, modes and options were lower-cased with the JVM's default locale: with a Turkish one, e.g. `-A InverseObjectProperties` was an unknown generator (a dotless "ı"). They are now compared independently of the locale.
+- `--skolemize` failed with a StackOverflowError on long RDF lists, e.g. an `owl:oneOf` with more than about 6,000 elements. The IRIs it generates are unchanged.
 
 ## [0.0.3] 2026-10-14
 
