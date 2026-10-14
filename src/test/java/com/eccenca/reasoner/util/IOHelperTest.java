@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Tests for {@link IOHelper} and {@link CatalogXmlIRIMapper}: catalog-driven import resolution,
  * gzip input and output, and the output format picked from the file extension. Everything runs on temp files; no test reaches the
- * network (every import used here is mapped by a catalog).
+ * network (every import used here is mapped by a catalog, or refused by localImportsOnly).
  */
 class IOHelperTest {
 
@@ -123,6 +123,46 @@ class IOHelperTest {
     OWLOntology onto = IOHelper.loadOntology(tmp.resolve("top.nt").toString(), catalog.toString());
 
     assertTrue(declaresClassInClosure(onto, "FromA"));
+  }
+
+  // --- local imports only ------------------------------------------------------------------
+
+  /** The messages of the exception and its causes, one per line. */
+  private static String messages(Throwable t) {
+    StringBuilder sb = new StringBuilder();
+    for (Throwable c = t; c != null; c = c.getCause()) {
+      sb.append(c).append('\n');
+    }
+    return sb.toString();
+  }
+
+  @Test
+  void localImportsOnly_importsFromTheCatalogLoad() throws Exception {
+    Files.writeString(tmp.resolve("top.nt"),
+        ntOntology("http://example.org/top", "http://example.org/a", "Top"));
+    Files.writeString(tmp.resolve("a.nt"), ntOntology("http://example.org/a", null, "FromA"));
+    Path catalog = tmp.resolve("catalog-v001.xml");
+    Files.writeString(catalog, catalog("http://example.org/a", "a.nt"));
+
+    OWLOntology onto =
+        IOHelper.loadOntology(tmp.resolve("top.nt").toString(), catalog.toString(), true);
+
+    assertTrue(declaresClassInClosure(onto, "FromA"));
+  }
+
+  @Test
+  void localImportsOnly_importNotInTheCatalog_isAnErrorWithoutARequest() throws Exception {
+    // 127.0.0.1:1 refuses connections: a request would fail with a ConnectException instead.
+    Files.writeString(tmp.resolve("top.nt"),
+        ntOntology("http://example.org/top", "http://127.0.0.1:1/remote.owl", "Top"));
+
+    IOException e = assertThrows(IOException.class,
+        () -> IOHelper.loadOntology(tmp.resolve("top.nt").toString(), null, true));
+
+    String messages = messages(e);
+    assertTrue(messages.contains("http://127.0.0.1:1/remote.owl is neither in the catalog nor a "
+        + "local file (--local-imports-only)"), messages);
+    assertFalse(messages.contains("ConnectException"), messages);
   }
 
   @Test

@@ -99,6 +99,13 @@ class ValidateProfileCommandTest {
   }
 
   @Test
+  void localImportsOnly_isAccepted() throws Exception {
+    ValidateProfileCommand.run(new String[] {"--input", input(SIMPLE_TTL), "-p", "EL",
+        "--local-imports-only"});
+    assertEquals(List.of("EL"), stdoutLines());
+  }
+
+  @Test
   void singleProfile_notInProfile_printsNothing() throws Exception {
     ValidateProfileCommand.run(new String[] {"--input", input(NOT_EL_TTL), "--profile", "EL"});
     assertEquals(List.of(), stdoutLines());

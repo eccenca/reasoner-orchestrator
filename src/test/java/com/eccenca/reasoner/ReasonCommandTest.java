@@ -114,10 +114,11 @@ class ReasonCommandTest {
   @Test
   void parse_booleanFlags_bareMeansTrue() {
     ReasonCommand.Options o = parse("--include-indirect", "--exclude-external-entities",
-        "--reduce");
+        "--reduce", "--local-imports-only");
     assertTrue(o.includeIndirect);
     assertTrue(o.excludeExternalEntities);
     assertTrue(o.reduce);
+    assertTrue(o.localImportsOnly);
   }
 
   @Test

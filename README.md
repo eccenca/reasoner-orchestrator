@@ -54,7 +54,8 @@ java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options]
 - `--exclude-owl-thing true/false`: Drop inferred axioms referencing `owl:Thing`. Default: `true`.
 - `--exclude-tautologies <mode>`: `false` | `true` | `structural` | `all` (`all` is a synonym for `true`). Default: `false`.
 - `--exclude-external-entities true/false`: Drop inferred axioms that reference entities appearing neither in the input ontology nor in anything it imports. Entities from imported ontologies count as internal and are kept. Default: `false`.
-- `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports. Each entry maps one ontology IRI exactly; relative paths are resolved against the catalog's directory. Every entry is loaded up front, so list only the input's imports closure (as the cmem plugin does); unused entries cost load time and memory.
+- `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports. Each entry maps one ontology IRI exactly; relative paths are resolved against the catalog's directory. Every entry is loaded up front, so list only the input's imports closure (as the cmem plugin does); unused entries cost load time and memory. An import that is neither in the catalog nor a local file is fetched from its IRI, e.g. from the web; an import that can't be loaded is an error.
+- `--local-imports-only`: An import that is neither in the catalog nor a local file is an error, without any request. Use it where the input must not make the reasoner fetch arbitrary IRIs, e.g. on a server.
 - `--output <file>` or `-o <file>`: Output ontology file. **Required.** The format follows the extension (`.nt`, `.ttl`, `.owl`/`.xml`, `.ofn`, `.omn`, `.owx`, `.obo`; anything else is RDF/XML). A trailing `.gz` (e.g. `result.nt.gz`) gzip-compresses the output.
 - `--reduce`: Run a transitive reduction pass after reasoning, removing the output's `SubClassOf`
   axioms of named classes that are redundant in the class hierarchy of the input and the output
@@ -106,6 +107,7 @@ java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <m
   are resolved against the ontology and its imports (by `rdfs:label` or IRI fragment); full IRIs in `<...>` also work.
 - `--max <n>` or `-m <n>`: Maximum number of explanations to compute per entailment. Default: `1`.
 - `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports.
+- `--local-imports-only`: As for `reason`.
 - `--explanation <file.md>` or `-e <file.md>`: Output Markdown file. **Required.**
 - `--output <file>` or `-o <file>`: Optional. Also save the union of justification axioms
   behind every explanation found - i.e. exactly what's summarized in the Markdown's "Axiom
@@ -168,6 +170,7 @@ java -jar eccenca-reasoner.jar validate-profile --input <file> [--catalog <file>
 
 - `--input <file>` or `-i <file>`: Input ontology file. **Required.**
 - `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports (optional).
+- `--local-imports-only`: As for `reason`.
 - `--profile <name>` or `-p <name>`: A single profile to check: `Full` | `DL` | `EL` | `QL` | `RL`
   (case-insensitive; printed in this canonical spelling). If omitted, every profile is checked.
 

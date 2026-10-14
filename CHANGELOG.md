@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Added
+
+- Option `--local-imports-only` for `reason`, `explain` and `validate-profile`: an import that is neither in the catalog nor a local file is an error, instead of being fetched from its IRI (e.g. from the web), so the input can't make the reasoner send requests to arbitrary addresses.
+
 ## [0.0.3] 2026-10-14
 
 ### Changed

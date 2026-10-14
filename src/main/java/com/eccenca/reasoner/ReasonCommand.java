@@ -33,6 +33,9 @@ import java.util.Set;
  * Use --reduce-reasoner to reduce with a different reasoner than the one used for --reason;
  * otherwise the same --reasoner is reused for the reduce step.
  *
+ * --local-imports-only makes an import that is neither in the --catalog nor a local file an
+ * error; otherwise it is fetched from its IRI, e.g. from the web.
+ *
  * --skolemize replaces the blank nodes of the output with stable IRIs (see Skolemizer):
  * --skolem-base sets their prefix (default urn:uuid:), --skolem-scope separates the IRIs of
  * different outputs (e.g. pass the output graph IRI).
@@ -60,6 +63,7 @@ public final class ReasonCommand {
     String excludeTautologies = "false";
     boolean excludeExternalEntities = false;
     String catalogPath;
+    boolean localImportsOnly = false;
     String outputPath;
     boolean reduce = false;
     String reduceReasonerName;
@@ -134,6 +138,10 @@ public final class ReasonCommand {
         case "--catalog":
           o.catalogPath = Args.requireValue(args, ++i, arg);
           break;
+        case "--local-imports-only":
+          o.localImportsOnly = Args.readBooleanFlag(args, i);
+          i = Args.maybeConsumeBooleanValue(args, i);
+          break;
         case "--output":
         case "-o":
           o.outputPath = Args.requireValue(args, ++i, arg);
@@ -181,7 +189,7 @@ public final class ReasonCommand {
 
   static void run(Options o) throws Exception {
     logger.info("Loading ontology from {}", o.inputPath);
-    OWLOntology inputOntology = IOHelper.loadOntology(o.inputPath, o.catalogPath);
+    OWLOntology inputOntology = IOHelper.loadOntology(o.inputPath, o.catalogPath, o.localImportsOnly);
 
     OWLReasonerFactory reasonerFactory = ReasonerFactoryHelper.getReasonerFactory(o.reasonerName);
 

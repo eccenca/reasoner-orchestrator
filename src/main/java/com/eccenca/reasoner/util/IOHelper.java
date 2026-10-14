@@ -61,9 +61,12 @@ public class IOHelper {
      * imports closure. The cmem plugin builds its catalog exactly that way (from the graph
      * import tree), so nothing is loaded in vain there.
      *
-     * A missing input file or catalog file is an error.
+     * A missing input file or catalog file is an error, and so is an import that can't be loaded.
+     * An import that is neither in the catalog nor a local file is fetched from its IRI, e.g. from
+     * the web, unless {@code localImportsOnly} is set: then it is an error without any request.
      */
-    public static OWLOntology loadOntology(String ontologyPath, String catalogPath) throws IOException {
+    public static OWLOntology loadOntology(String ontologyPath, String catalogPath,
+            boolean localImportsOnly) throws IOException {
         File ontologyFile = new File(ontologyPath);
         if (!ontologyFile.isFile()) {
             throw new FileNotFoundException("Input file not found: " + ontologyFile.getAbsolutePath());
@@ -74,6 +77,11 @@ public class IOHelper {
         }
 
         OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        if (localImportsOnly) {
+            Set<OWLOntologyFactory> factories = new LinkedHashSet<>();
+            manager.getOntologyFactories().forEach(f -> factories.add(new LocalDocumentsOnly(f)));
+            manager.setOntologyFactories(factories);
+        }
         Map<String, String> unresolved = Collections.emptyMap();
 
         try {
@@ -135,10 +143,65 @@ public class IOHelper {
     }
 
     /**
+     * As {@link #loadOntology(String, String, boolean)}, fetching imports that are neither in the
+     * catalog nor local files from their IRIs.
+     */
+    public static OWLOntology loadOntology(String ontologyPath, String catalogPath) throws IOException {
+        return loadOntology(ontologyPath, catalogPath, false);
+    }
+
+    /**
      * Load ontology from file only.
      */
     public static OWLOntology loadOntology(String ontologyPath) throws IOException {
         return loadOntology(ontologyPath, null);
+    }
+
+    /**
+     * An ontology factory that only loads local files: any other document, e.g. an import from the
+     * web that is not in the catalog, is an error, without a request. The input and the catalog's
+     * documents are files; so is an import the catalog maps to a file.
+     */
+    private static final class LocalDocumentsOnly implements OWLOntologyFactory {
+        private final OWLOntologyFactory factory;
+
+        LocalDocumentsOnly(OWLOntologyFactory factory) {
+            this.factory = factory;
+        }
+
+        @Override
+        public OWLOntology loadOWLOntology(OWLOntologyManager manager,
+                OWLOntologyDocumentSource documentSource, OWLOntologyCreationHandler handler,
+                OWLOntologyLoaderConfiguration configuration) throws OWLOntologyCreationException {
+            IRI document = documentSource.getDocumentIRI();
+            if (!"file".equals(document.getScheme())) {
+                throw new OWLOntologyCreationException("Not loaded: " + document
+                        + " is neither in the catalog nor a local file (--local-imports-only)");
+            }
+            return factory.loadOWLOntology(manager, documentSource, handler, configuration);
+        }
+
+        @Override
+        public OWLOntology createOWLOntology(OWLOntologyManager manager, OWLOntologyID ontologyID,
+                IRI documentIRI, OWLOntologyCreationHandler handler)
+                throws OWLOntologyCreationException {
+            return factory.createOWLOntology(manager, ontologyID, documentIRI, handler);
+        }
+
+        @Override
+        public boolean canCreateFromDocumentIRI(IRI documentIRI) {
+            return factory.canCreateFromDocumentIRI(documentIRI);
+        }
+
+        @Override
+        public boolean canAttemptLoading(OWLOntologyDocumentSource documentSource) {
+            return factory.canAttemptLoading(documentSource);
+        }
+
+        @Override
+        public void setLock(java.util.concurrent.locks.ReadWriteLock lock) {
+            factory.setLock(lock);
+        }
     }
 
     /**
