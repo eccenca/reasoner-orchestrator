@@ -299,6 +299,10 @@ GitLab CI fetches all tags and passes the branch or tag being built to the exten
 `.gitlab-ci.yml`), since its checkout is a detached HEAD. In IntelliJ, the extension can be
 disabled for the Maven import with `-Dversioning.disable=true`.
 
+Eclipse-based IDEs, including VS Code's Java extension, build into `target-ide/` instead of
+`target/` (profile `ide` in `pom.xml`): their compiler also writes classes for code that doesn't
+compile, which Maven would take as up to date.
+
 ## Software bill of materials
 
 `mvn package` also writes a [CycloneDX](https://cyclonedx.org/) SBOM of the libraries bundled in

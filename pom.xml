@@ -298,4 +298,22 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!-- Eclipse-based IDEs, including VS Code's Java extension, build into target-ide/ instead
+         of target/ (m2e sets m2e.version). Their compiler also writes classes for code that
+         doesn't compile, with methods that throw "Unresolved compilation problem": in target/,
+         Maven took those as up to date, and a build reported success. -->
+    <profile>
+      <id>ide</id>
+      <activation>
+        <property>
+          <name>m2e.version</name>
+        </property>
+      </activation>
+      <build>
+        <directory>target-ide</directory>
+      </build>
+    </profile>
+  </profiles>
 </project>
