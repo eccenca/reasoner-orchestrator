@@ -48,6 +48,9 @@ import org.semanticweb.owlapi.reasoner.ReasonerInterruptedException;
 import org.semanticweb.owlapi.reasoner.SimpleConfiguration;
 import org.semanticweb.owlapi.reasoner.TimeOutException;
 import org.semanticweb.owlapi.reasoner.UnsupportedEntailmentTypeException;
+import org.semanticweb.owlapi.reasoner.impl.OWLClassNode;
+import org.semanticweb.owlapi.reasoner.impl.OWLClassNodeSet;
+import org.semanticweb.owlapi.reasoner.impl.OWLNamedIndividualNodeSet;
 import org.semanticweb.owlapi.reasoner.impl.OWLReasonerBase;
 import org.semanticweb.owlapi.util.Version;
 
@@ -68,6 +71,10 @@ import java.util.Optional;
  * In terms of performance the biggest impact are the number of {@link OWLObjectProperty} 
  * for which the materialization is required. 
  * It is usually *NOT* recommended to use all properties of an ontology signature.
+ * 
+ * The helper classes standing for the expressions are left out of the answers of the OWLReasoner
+ * methods: they answer as if there were none (the helper definitions entail nothing new about
+ * the other classes), so axiom generators give the same axioms before and after materializing.
  * 
  * @author cjm
  *
@@ -286,8 +293,9 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase {
 		return wrappedReasoner.getPendingAxiomRemovals();
 	}
 
+	/** The ontology this reasoner was created for, not the one with the helper classes. */
 	public OWLOntology getRootOntology() {
-		return wrappedReasoner.getRootOntology();
+		return rootOntology;
 	}
 
 	public void interrupt() {
@@ -323,7 +331,7 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase {
 	public Node<OWLClass> getUnsatisfiableClasses()
 			throws ReasonerInterruptedException, TimeOutException,
 			InconsistentOntologyException {
-		return wrappedReasoner.getUnsatisfiableClasses();
+		return withoutHelpers(wrappedReasoner.getUnsatisfiableClasses());
 	}
 
 	public boolean isEntailed(OWLAxiom axiom)
@@ -346,39 +354,94 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase {
 		return wrappedReasoner.isEntailmentCheckingSupported(axiomType);
 	}
 
+	/** Whether the class is a helper class, standing for an expression "p some X". */
+	private boolean isHelper(OWLClass c) {
+		return cxMap.containsKey(c);
+	}
+
+	private Node<OWLClass> withoutHelpers(Node<OWLClass> node) {
+		if (cxMap.isEmpty()) {
+			return node;
+		}
+		return new OWLClassNode(node.entities().filter(c -> !isHelper(c)));
+	}
+
+	/** The nodes without helper classes; a node of only helper classes is left out. */
+	private NodeSet<OWLClass> withoutHelpers(NodeSet<OWLClass> nodes) {
+		if (cxMap.isEmpty()) {
+			return nodes;
+		}
+		return new OWLClassNodeSet(
+				nodes.nodes().map(this::withoutHelpers).filter(node -> node.getSize() > 0));
+	}
+
+	/**
+	 * The direct ones among all superclasses (of a class, an individual, a property's domain...):
+	 * those not above another one. With the helper classes left out, the direct superclasses of
+	 * the wrapped reasoner may be helpers only, e.g. "p some X" below a domain of p.
+	 */
+	private NodeSet<OWLClass> lowest(NodeSet<OWLClass> superClasses) {
+		Set<OWLClass> above = new HashSet<OWLClass>();
+		for (Node<OWLClass> node : superClasses) {
+			above.addAll(wrappedReasoner.getSuperClasses(node.getRepresentativeElement(), false)
+					.getFlattened());
+		}
+		return new OWLClassNodeSet(
+				superClasses.nodes().filter(node -> !above.contains(node.getRepresentativeElement())));
+	}
+
+	/** The direct ones among all subclasses: those not below another one. */
+	private NodeSet<OWLClass> highest(NodeSet<OWLClass> subClasses) {
+		Set<OWLClass> below = new HashSet<OWLClass>();
+		for (Node<OWLClass> node : subClasses) {
+			below.addAll(wrappedReasoner.getSubClasses(node.getRepresentativeElement(), false)
+					.getFlattened());
+		}
+		return new OWLClassNodeSet(
+				subClasses.nodes().filter(node -> !below.contains(node.getRepresentativeElement())));
+	}
+
 	public Node<OWLClass> getTopClassNode() {
-		return wrappedReasoner.getTopClassNode();
+		return withoutHelpers(wrappedReasoner.getTopClassNode());
 	}
 
 	public Node<OWLClass> getBottomClassNode() {
-		return wrappedReasoner.getBottomClassNode();
+		return withoutHelpers(wrappedReasoner.getBottomClassNode());
 	}
 
 	public NodeSet<OWLClass> getSubClasses(OWLClassExpression ce, boolean direct)
 			throws ReasonerInterruptedException, TimeOutException,
 			FreshEntitiesException, InconsistentOntologyException,
 			ClassExpressionNotInProfileException {
-		return wrappedReasoner.getSubClasses(ce, direct);
+		if (cxMap.isEmpty()) {
+			return wrappedReasoner.getSubClasses(ce, direct);
+		}
+		NodeSet<OWLClass> all = withoutHelpers(wrappedReasoner.getSubClasses(ce, false));
+		return direct ? highest(all) : all;
 	}
 
 	public NodeSet<OWLClass> getSuperClasses(OWLClassExpression ce,
 			boolean direct) throws InconsistentOntologyException,
 			ClassExpressionNotInProfileException, FreshEntitiesException,
 			ReasonerInterruptedException, TimeOutException {
-		return wrappedReasoner.getSuperClasses(ce, direct);
+		if (cxMap.isEmpty()) {
+			return wrappedReasoner.getSuperClasses(ce, direct);
+		}
+		NodeSet<OWLClass> all = withoutHelpers(wrappedReasoner.getSuperClasses(ce, false));
+		return direct ? lowest(all) : all;
 	}
 
 	public Node<OWLClass> getEquivalentClasses(OWLClassExpression ce)
 			throws InconsistentOntologyException,
 			ClassExpressionNotInProfileException, FreshEntitiesException,
 			ReasonerInterruptedException, TimeOutException {
-		return wrappedReasoner.getEquivalentClasses(ce);
+		return withoutHelpers(wrappedReasoner.getEquivalentClasses(ce));
 	}
 
 	public NodeSet<OWLClass> getDisjointClasses(OWLClassExpression ce)
 			throws ReasonerInterruptedException, TimeOutException,
 			FreshEntitiesException, InconsistentOntologyException {
-		return wrappedReasoner.getDisjointClasses(ce);
+		return withoutHelpers(wrappedReasoner.getDisjointClasses(ce));
 	}
 
 	public Node<OWLObjectPropertyExpression> getTopObjectPropertyNode() {
@@ -428,14 +491,22 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase {
 			OWLObjectPropertyExpression pe, boolean direct)
 					throws InconsistentOntologyException, FreshEntitiesException,
 					ReasonerInterruptedException, TimeOutException {
-		return wrappedReasoner.getObjectPropertyDomains(pe, direct);
+		if (cxMap.isEmpty()) {
+			return wrappedReasoner.getObjectPropertyDomains(pe, direct);
+		}
+		NodeSet<OWLClass> all = withoutHelpers(wrappedReasoner.getObjectPropertyDomains(pe, false));
+		return direct ? lowest(all) : all;
 	}
 
 	public NodeSet<OWLClass> getObjectPropertyRanges(
 			OWLObjectPropertyExpression pe, boolean direct)
 					throws InconsistentOntologyException, FreshEntitiesException,
 					ReasonerInterruptedException, TimeOutException {
-		return wrappedReasoner.getObjectPropertyRanges(pe, direct);
+		if (cxMap.isEmpty()) {
+			return wrappedReasoner.getObjectPropertyRanges(pe, direct);
+		}
+		NodeSet<OWLClass> all = withoutHelpers(wrappedReasoner.getObjectPropertyRanges(pe, false));
+		return direct ? lowest(all) : all;
 	}
 
 	public Node<OWLDataProperty> getTopDataPropertyNode() {
@@ -477,20 +548,38 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase {
 			boolean direct) throws InconsistentOntologyException,
 			FreshEntitiesException, ReasonerInterruptedException,
 			TimeOutException {
-		return wrappedReasoner.getDataPropertyDomains(pe, direct);
+		if (cxMap.isEmpty()) {
+			return wrappedReasoner.getDataPropertyDomains(pe, direct);
+		}
+		NodeSet<OWLClass> all = withoutHelpers(wrappedReasoner.getDataPropertyDomains(pe, false));
+		return direct ? lowest(all) : all;
 	}
 
 	public NodeSet<OWLClass> getTypes(OWLNamedIndividual ind, boolean direct)
 			throws InconsistentOntologyException, FreshEntitiesException,
 			ReasonerInterruptedException, TimeOutException {
-		return wrappedReasoner.getTypes(ind, direct);
+		if (cxMap.isEmpty()) {
+			return wrappedReasoner.getTypes(ind, direct);
+		}
+		NodeSet<OWLClass> all = withoutHelpers(wrappedReasoner.getTypes(ind, false));
+		return direct ? lowest(all) : all;
 	}
 
 	public NodeSet<OWLNamedIndividual> getInstances(OWLClassExpression ce,
 			boolean direct) throws InconsistentOntologyException,
 			ClassExpressionNotInProfileException, FreshEntitiesException,
 			ReasonerInterruptedException, TimeOutException {
-		return wrappedReasoner.getInstances(ce, direct);
+		if (cxMap.isEmpty() || !direct) {
+			return wrappedReasoner.getInstances(ce, direct);
+		}
+		// The direct instances are those of no named subclass: one of a helper may be direct.
+		Set<OWLNamedIndividual> below = new HashSet<OWLNamedIndividual>();
+		for (Node<OWLClass> node : withoutHelpers(wrappedReasoner.getSubClasses(ce, false))) {
+			below.addAll(wrappedReasoner.getInstances(node.getRepresentativeElement(), false)
+					.getFlattened());
+		}
+		return new OWLNamedIndividualNodeSet(wrappedReasoner.getInstances(ce, false).nodes()
+				.filter(node -> !below.contains(node.getRepresentativeElement())));
 	}
 
 	public NodeSet<OWLNamedIndividual> getObjectPropertyValues(
