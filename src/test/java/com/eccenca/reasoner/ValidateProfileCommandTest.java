@@ -178,6 +178,15 @@ class ValidateProfileCommandTest {
   }
 
   @Test
+  void turtleInAnOwlFile_isCheckedLikeATurtleFile() throws Exception {
+    // .owl stands for RDF/XML; this one is read in the format OWLAPI detects.
+    Path in = Files.writeString(tmp.resolve("in.owl"),
+        SIMPLE_TTL.replace("<http://example.org/test> a owl:Ontology .", ""));
+    ValidateProfileCommand.run(new String[] {"--input", in.toString()});
+    assertEquals(List.of("Full"), stdoutLines());
+  }
+
+  @Test
   void singleProfile_respectsTheRdfConditionsToo() throws Exception {
     String noHeader = input(SIMPLE_TTL.replace("<http://example.org/test> a owl:Ontology .", ""));
     ValidateProfileCommand.run(new String[] {"--input", noHeader, "--profile", "DL"});

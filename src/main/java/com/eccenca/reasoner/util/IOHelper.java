@@ -6,6 +6,7 @@ import org.semanticweb.owlapi.formats.*;
 import org.semanticweb.owlapi.io.FileDocumentSource;
 import org.semanticweb.owlapi.io.StreamDocumentSource;
 import org.semanticweb.owlapi.io.OWLOntologyDocumentSource;
+import org.semanticweb.owlapi.io.UnparsableOntologyException;
 import org.semanticweb.owlapi.util.OWLObjectDuplicator;
 
 import org.eclipse.rdf4j.rio.RDFFormat;
@@ -110,20 +111,7 @@ public class IOHelper {
                 }
             }
 
-            String formatName = getFormatName(ontologyFile);
-            OWLDocumentFormat format = getFormat(formatName);
-
-            if (ontologyFile.getPath().endsWith(".gz")) {
-                try (FileInputStream fis = new FileInputStream(ontologyFile);
-                        GZIPInputStream gis = new GZIPInputStream(fis)) {
-                    OWLOntologyDocumentSource source =
-                            new StreamDocumentSource(gis, IRI.create(ontologyFile), format, null);
-                    return manager.loadOntologyFromOntologyDocument(source);
-                }
-            }
-
-            OWLOntologyDocumentSource source = new FileDocumentSource(ontologyFile, format);
-            return manager.loadOntologyFromOntologyDocument(source);
+            return loadDocument(manager, ontologyFile);
         } catch (OWLOntologyCreationException | UnloadableImportException e) {
             // UnloadableImportException is unchecked: an owl:imports that could not be loaded.
             String message = "Failed to load ontology: " + ontologyPath;
@@ -201,10 +189,7 @@ public class IOHelper {
                     continue;
                 }
                 try {
-                    String formatName = getFormatName(file);
-                    OWLDocumentFormat format = getFormat(formatName);
-                    OWLOntologyDocumentSource source = new FileDocumentSource(file, format);
-                    OWLOntology loaded = manager.loadOntologyFromOntologyDocument(source);
+                    OWLOntology loaded = loadDocument(manager, file);
 
                     // An empty (or IRI-less) document loads as an anonymous ontology, so it is
                     // NOT registered under the catalog IRI. A later owl:imports of that IRI would
@@ -230,6 +215,50 @@ public class IOHelper {
             unresolved.put(iri, lastErrors.getOrDefault(iri, "unknown reason"));
         }
         return unresolved;
+    }
+
+    /**
+     * Load a document in the format of its extension, decompressing it if it ends with .gz.
+     *
+     * RDF/XML, the format of .owl, .xml and any extension that names no format, is only the
+     * likeliest one: Protégé also saves OWL/XML or functional syntax as .owl, for example. Such
+     * a document that RDF/XML can't read is loaded in the format OWLAPI detects. If no format
+     * can read it, the error is the one for RDF/XML, as OWLAPI's would list every parser's.
+     */
+    private static OWLOntology loadDocument(OWLOntologyManager manager, File file)
+            throws OWLOntologyCreationException, IOException {
+        OWLDocumentFormat format = getFormat(getFormatName(file));
+        try {
+            return loadDocument(manager, file, format);
+        } catch (UnparsableOntologyException e) {
+            if (!(format instanceof RDFXMLDocumentFormat)) {
+                throw e;
+            }
+            OWLOntology ontology;
+            try {
+                ontology = loadDocument(manager, file, null);
+            } catch (UnparsableOntologyException notDetected) {
+                throw e;
+            }
+            logger.info("{} is not RDF/XML; read it as {}.", file.getName(),
+                    manager.getOntologyFormat(ontology).getKey());
+            return ontology;
+        }
+    }
+
+    /** Load a document in the given format, or in the one OWLAPI detects if it is null. */
+    private static OWLOntology loadDocument(OWLOntologyManager manager, File file,
+            OWLDocumentFormat format) throws OWLOntologyCreationException, IOException {
+        if (file.getName().toLowerCase(Locale.ROOT).endsWith(".gz")) {
+            try (FileInputStream fis = new FileInputStream(file);
+                    GZIPInputStream gis = new GZIPInputStream(fis)) {
+                OWLOntologyDocumentSource source =
+                        new StreamDocumentSource(gis, IRI.create(file), format, null);
+                return manager.loadOntologyFromOntologyDocument(source);
+            }
+        }
+        OWLOntologyDocumentSource source = new FileDocumentSource(file, format);
+        return manager.loadOntologyFromOntologyDocument(source);
     }
 
     private static String describeUnresolved(Map<String, String> unresolved) {

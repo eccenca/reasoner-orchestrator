@@ -44,7 +44,10 @@ java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options]
 
 ### Options
 
-- `--input <file>` or `-i <file>`: Input ontology file. **Required.**
+- `--input <file>` or `-i <file>`: Input ontology file. **Required.** The format follows the
+  extension, as for `--output`. Where that is RDF/XML (`.owl`, `.xml` and extensions naming no
+  format), a file in another format is read in that format, e.g. OWL/XML, which Protégé can also
+  save as `.owl`. A trailing `.gz` is decompressed.
 - `--reasoner <name>` or `-r <name>`: Reasoner to use - see [Available Reasoners](#available-reasoners) below. Default: `elk`.
 - `--axiom-generators <list>` or `-A <list>`: Space-separated list of axiom generators, as one quoted argument (`-A "subclass equivalentclass"`) or as separate arguments (`-A subclass equivalentclass`). Default: `subclass`. The generators (case-insensitive): `subclass`, `equivalentclass`, `disjointclasses`; `datapropertycharacteristic`, `equivalentdataproperties`, `subdataproperty`, `datapropertydomain`; `classassertion`, `propertyassertion`, `sameindividual`; `equivalentobjectproperty`, `inverseobjectproperties`, `objectpropertycharacteristic`, `subobjectproperty`, `objectpropertydomain`, `objectpropertyrange`. `sameindividual` (`owl:sameAs`, e.g. through inverse functional properties or keys) and `datapropertydomain` are not in OWLAPI or ROBOT; both need `hermit` or `jfact`. Note that ELK cannot infer property values: with `elk`, `propertyassertion` produces nothing (OWLAPI only logs a warning).
 - `--include-indirect true/false`: Include indirect axioms: all superclasses, types and
@@ -89,7 +92,7 @@ java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <m
 
 ### Options
 
-- `--input <file>` or `-i <file>`: Input ontology file. **Required.**
+- `--input <file>` or `-i <file>`: Input ontology file, in a format as for `reason`. **Required.**
 - `--reasoner <name>` or `-r <name>`: Reasoner to use. Default: `hermit`. Explanation needs a
   reasoner that can decide arbitrary entailments; ELK is incomplete for this, so `hermit` (or
   `jfact`) is recommended. `structural` is rejected, since it does no real reasoning. An axiom
@@ -166,7 +169,7 @@ java -jar eccenca-reasoner.jar validate-profile --input <file> [--catalog <file>
 
 ### Options
 
-- `--input <file>` or `-i <file>`: Input ontology file. **Required.**
+- `--input <file>` or `-i <file>`: Input ontology file, in a format as for `reason`. **Required.**
 - `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports (optional).
 - `--profile <name>` or `-p <name>`: A single profile to check: `Full` | `DL` | `EL` | `QL` | `RL`
   (case-insensitive; printed in this canonical spelling). If omitted, every profile is checked.

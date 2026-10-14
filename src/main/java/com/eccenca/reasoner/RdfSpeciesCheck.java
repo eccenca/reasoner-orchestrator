@@ -10,8 +10,8 @@ import org.eclipse.rdf4j.rio.RDFFormat;
 import org.eclipse.rdf4j.rio.RDFParser;
 import org.eclipse.rdf4j.rio.Rio;
 import org.eclipse.rdf4j.rio.helpers.AbstractRDFHandler;
-import org.semanticweb.owlapi.formats.NTriplesDocumentFormat;
 import org.semanticweb.owlapi.formats.RDFXMLDocumentFormat;
+import org.semanticweb.owlapi.formats.RioRDFDocumentFormat;
 import org.semanticweb.owlapi.formats.TurtleDocumentFormat;
 import org.semanticweb.owlapi.model.EntityType;
 import org.semanticweb.owlapi.model.IRI;
@@ -118,8 +118,9 @@ final class RdfSpeciesCheck {
   /** The RDF4J format of a document OWLAPI read from RDF; null for other syntaxes. */
   private static RDFFormat rdfFormat(OWLOntology document) {
     OWLDocumentFormat format = document.getOWLOntologyManager().getOntologyFormat(document);
-    if (format instanceof NTriplesDocumentFormat) {
-      return RDFFormat.NTRIPLES;
+    if (format instanceof RioRDFDocumentFormat) {
+      // N-Triples, and the RDF formats OWLAPI detects with RDF4J's parsers
+      return ((RioRDFDocumentFormat) format).getRioFormat();
     }
     if (format instanceof TurtleDocumentFormat) {
       return RDFFormat.TURTLE;

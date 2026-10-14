@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.io.UnparsableOntologyException;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLClassExpression;
@@ -26,6 +27,7 @@ import java.util.zip.GZIPOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -257,6 +259,64 @@ class IOHelperTest {
     OWLOntology reloaded = IOHelper.loadOntology(out.toString());
     OWLDataFactory df = reloaded.getOWLOntologyManager().getOWLDataFactory();
     assertTrue(reloaded.containsAxiom(df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B"))));
+  }
+
+  // --- input format -------------------------------------------------------------------------
+
+  @ParameterizedTest
+  @CsvSource({
+      "saved.owx, in.owl",
+      "saved.ofn, in.owl",
+      "saved.omn, in.owl",
+      "saved.ttl, in.owl",
+      "saved.nt,  in.owl",
+      "saved.ofn, in.unknown",
+      "saved.owx, in.owl.gz",
+  })
+  void inputThatIsNotRdfXml_isReadInItsFormat(String saved, String input) throws Exception {
+    // .owl and extensions that name no format stand for RDF/XML, but Protégé, for example, also
+    // saves OWL/XML or functional syntax as .owl.
+    Path savedFile = tmp.resolve(saved);
+    IOHelper.saveOntology(sampleOntology(), savedFile.toString());
+    Path in = tmp.resolve(input);
+    try (OutputStream out = input.endsWith(".gz")
+        ? new GZIPOutputStream(Files.newOutputStream(in))
+        : Files.newOutputStream(in)) {
+      out.write(Files.readAllBytes(savedFile));
+    }
+
+    OWLOntology loaded = IOHelper.loadOntology(in.toString());
+
+    OWLDataFactory df = loaded.getOWLOntologyManager().getOWLDataFactory();
+    assertTrue(loaded.containsAxiom(df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B"))));
+  }
+
+  @Test
+  void brokenRdfXml_reportsOnlyTheRdfXmlError() throws Exception {
+    // Not the errors of every format tried, which would bury it.
+    Path in = tmp.resolve("in.owl");
+    IOHelper.saveOntology(sampleOntology(), in.toString());
+    String rdfXml = Files.readString(in);
+    Files.writeString(in, rdfXml.substring(0, rdfXml.indexOf("</rdf:RDF>")));
+
+    IOException e = assertThrows(IOException.class, () -> IOHelper.loadOntology(in.toString()));
+
+    UnparsableOntologyException cause =
+        assertInstanceOf(UnparsableOntologyException.class, e.getCause());
+    assertEquals(1, cause.getExceptions().size(), cause.getMessage());
+  }
+
+  @Test
+  void extensionNamingAFormat_isNotSecondGuessed() throws Exception {
+    Path saved = tmp.resolve("saved.ofn");
+    IOHelper.saveOntology(sampleOntology(), saved.toString());
+    Path in = Files.copy(saved, tmp.resolve("in.ttl"));
+
+    IOException e = assertThrows(IOException.class, () -> IOHelper.loadOntology(in.toString()));
+
+    UnparsableOntologyException cause =
+        assertInstanceOf(UnparsableOntologyException.class, e.getCause());
+    assertEquals(1, cause.getExceptions().size(), cause.getMessage());
   }
 
   // --- output format by extension -----------------------------------------------------------
