@@ -28,3 +28,8 @@ mvn deploy:deploy-file -Dfile=jfact-<version>.jar -DpomFile=pom.xml -Dpackaging=
 
 `-Dpackaging=jar` is needed because the pom's packaging is `bundle`, which would otherwise become
 the file extension. Then set `jfact.version` in the pom and remove the old version's directory.
+
+Give every new build a new version, e.g. `5.0.4-eccenca.4`. Maven copies a release version into
+the local repository (`~/.m2`) once and then never reads it from `lib/` again, and the GitLab CI
+caches that repository as long as the pom doesn't change: a new jar under the same version would
+not be used.
