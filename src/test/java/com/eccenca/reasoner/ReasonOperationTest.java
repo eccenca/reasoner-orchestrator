@@ -15,14 +15,18 @@ import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.model.OWLSubClassOfAxiom;
+import org.semanticweb.owlapi.reasoner.OWLReasoner;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
+import org.semanticweb.owlapi.reasoner.structural.StructuralReasonerFactory;
 import org.slf4j.LoggerFactory;
 
+import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -425,6 +429,32 @@ class ReasonOperationTest {
     assertFalse(output.containsAxiom(
         df.getOWLSubClassOfAxiom(df.getOWLNothing(), df.getOWLNothing())),
         output.axioms().toList().toString());
+  }
+
+  @Test
+  void reasoner_isDisposedWhenReasoningFails() throws Exception {
+    OWLOntology input =
+        OWLManager.createOWLOntologyManager().createOntology(IRI.create(NS + "onto"));
+    boolean[] disposed = {false};
+    OWLReasoner failing = (OWLReasoner) Proxy.newProxyInstance(
+        OWLReasoner.class.getClassLoader(), new Class<?>[] {OWLReasoner.class},
+        (proxy, method, args) -> {
+          if (method.getName().equals("dispose")) {
+            disposed[0] = true;
+            return null;
+          }
+          throw new IllegalStateException("reasoning failed");
+        });
+    OWLReasonerFactory factory = new StructuralReasonerFactory() {
+      @Override
+      public OWLReasoner createReasoner(OWLOntology ontology) {
+        return failing;
+      }
+    };
+
+    assertThrows(IllegalStateException.class, () -> ReasonOperation.reasonCreateNewOntology(
+        input, factory, ReasonOperation.getDefaultOptions()));
+    assertTrue(disposed[0]);
   }
 
   // --- performance: collecting the inferred axioms must stay linear -------------------------

@@ -38,15 +38,15 @@ public class ReasonOperation {
     logger.info("Input ontology has {} axioms.", inputOntology.getAxiomCount());
 
     OWLReasoner reasoner = reasonerFactory.createReasoner(inputOntology);
-    long startTime = System.currentTimeMillis();
-    logger.info("Starting reasoning...");
-
-    reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
-    reasoner.precomputeInferences(InferenceType.OBJECT_PROPERTY_HIERARCHY);
-
-    logger.info("Reasoning took {} ms.", System.currentTimeMillis() - startTime);
-
     try {
+      long startTime = System.currentTimeMillis();
+      logger.info("Starting reasoning...");
+
+      reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+      reasoner.precomputeInferences(InferenceType.OBJECT_PROPERTY_HIERARCHY);
+
+      logger.info("Reasoning took {} ms.", System.currentTimeMillis() - startTime);
+
       List<InferredAxiomGenerator<? extends OWLAxiom>> gens = getInferredAxiomGenerators(options);
 
       // Collect the inferred axioms (including EMR expressions if applicable), then filter

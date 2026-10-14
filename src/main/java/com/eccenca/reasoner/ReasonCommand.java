@@ -173,6 +173,15 @@ public final class ReasonCommand {
       throw new IllegalArgumentException("--skolem-base and --skolem-scope require --skolemize");
     }
 
+    // Checked now, not only after loading the ontology, which can take long.
+    ReasonerFactoryHelper.getReasonerFactory(o.reasonerName);
+    if (o.reduceReasonerName != null) {
+      if (!o.reduce) {
+        throw new IllegalArgumentException("--reduce-reasoner requires --reduce");
+      }
+      ReasonerFactoryHelper.getReasonerFactory(o.reduceReasonerName);
+    }
+
     // "all" is a synonym for "true" for --exclude-tautologies, kept for robot-CLI muscle memory
     if ("all".equals(o.excludeTautologies)) {
       o.excludeTautologies = "true";

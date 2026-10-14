@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - A Turtle input (`.ttl`) lost the backslash of escapes in strings: OWLAPI's Turtle parser read `"a\nb"` as `"anb"`, and likewise `\t`, `\r`, `\b`, `\f` and `\U`, so such literals came out changed, e.g. in `explain --output`. Turtle is now read with RDF4J's parser, which OWLAPI also includes.
 - `explain --axiom` couldn't name an entity by a label with spaces: a name in single quotes, as Manchester syntax writes such names (`'Vegetarian Pizza'`), wasn't resolved.
 - `reason` with the `subclass` generator stated `owl:Nothing SubClassOf owl:Nothing` (unless tautologies were excluded) when the input mentions `owl:Nothing`: OWLAPI's generator of direct subclasses states it for every unsatisfiable class, `owl:Nothing` included. With `--include-indirect true`, it was already left out.
+- An unknown `--reasoner` or `--reduce-reasoner`, and `explain --reasoner structural`, were only rejected after loading the input, which can take long. `--reduce-reasoner` without `--reduce` was ignored; it is now an error.
+- When reasoning failed, `reason` didn't dispose of the reasoner.
 
 ## [0.0.3] 2026-10-14
 

@@ -72,6 +72,7 @@ java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options]
   true) or with an explicit value (`--reduce true` / `--reduce false`).
 - `--reduce-reasoner <name>`: Use a different reasoner for the `--reduce` step than the one
   used for reasoning. If omitted, `--reduce` reuses whatever `--reasoner` you specified.
+  Requires `--reduce`.
 - `--skolemize`: Replace the blank nodes of the output with IRIs, so no information is lost for
   consumers that can't keep blank nodes. See [Replacing blank nodes](#replacing-blank-nodes).
 - `--skolem-base <iri>`: Prefix of those IRIs. Default: `urn:uuid:`. Requires `--skolemize`.

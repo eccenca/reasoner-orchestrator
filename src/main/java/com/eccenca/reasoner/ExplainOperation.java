@@ -128,14 +128,7 @@ public final class ExplainOperation {
    */
   public static Result explain(OWLOntology ontology, OWLReasonerFactory reasonerFactory,
       Mode mode, String axiomExpression, int maxExplanations) {
-
-    // The structural reasoner does no real reasoning: it finds no inconsistency or unsatisfiable
-    // class, and for an entailment it reports a wrong justification (not even the same one each
-    // time) instead of failing.
-    if (reasonerFactory instanceof StructuralReasonerFactory) {
-      throw new IllegalArgumentException("The structural reasoner cannot compute explanations. "
-          + "Use 'hermit' or 'jfact' instead.");
-    }
+    checkReasoner(reasonerFactory);
 
     OWLDataFactory df = ontology.getOWLOntologyManager().getOWLDataFactory();
     ShortFormProvider sfp = createShortFormProvider(ontology);
@@ -239,6 +232,17 @@ public final class ExplainOperation {
     }
 
     return new Result(md.toString(), axioms);
+  }
+
+  /** Throws if the reasoner can't compute explanations. */
+  static void checkReasoner(OWLReasonerFactory reasonerFactory) {
+    // The structural reasoner does no real reasoning: it finds no inconsistency or unsatisfiable
+    // class, and for an entailment it reports a wrong justification (not even the same one each
+    // time) instead of failing.
+    if (reasonerFactory instanceof StructuralReasonerFactory) {
+      throw new IllegalArgumentException("The structural reasoner cannot compute explanations. "
+          + "Use 'hermit' or 'jfact' instead.");
+    }
   }
 
   private static String link(OWLObject obj, ManchesterOWLSyntaxOWLObjectRendererImpl linked,
