@@ -292,6 +292,25 @@ class IOHelperTest {
   }
 
   @Test
+  void turtleInput_readsTheEscapesInStrings() throws Exception {
+    // OWLAPI's own Turtle parser read e.g. "a\nb" as "anb".
+    Path in = Files.writeString(tmp.resolve("in.ttl"), String.join("\n",
+        "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .",
+        "<" + NS + "A> a <" + OWL + "Class> ;",
+        "  rdfs:comment \"a\\nb\\tc\\rd\\\\e\\\"f\\u00e9\\U0001F600\" , \"\"\"g\\nh\"\"\" .",
+        ""));
+
+    OWLOntology onto = IOHelper.loadOntology(in.toString());
+
+    OWLDataFactory df = onto.getOWLOntologyManager().getOWLDataFactory();
+    for (String comment : List.of("a\nb\tc\rd\\e\"fé😀", "g\nh")) {
+      assertTrue(onto.containsAxiom(df.getOWLAnnotationAssertionAxiom(cls(df, "A").getIRI(),
+          df.getOWLAnnotation(df.getRDFSComment(), df.getOWLLiteral(comment)))),
+          onto.axioms().toList().toString());
+    }
+  }
+
+  @Test
   void brokenRdfXml_reportsOnlyTheRdfXmlError() throws Exception {
     // Not the errors of every format tried, which would bury it.
     Path in = tmp.resolve("in.owl");

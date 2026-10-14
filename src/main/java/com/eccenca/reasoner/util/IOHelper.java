@@ -228,6 +228,11 @@ public class IOHelper {
     private static OWLOntology loadDocument(OWLOntologyManager manager, File file)
             throws OWLOntologyCreationException, IOException {
         OWLDocumentFormat format = getFormat(getFormatName(file));
+        if (format instanceof TurtleDocumentFormat) {
+            // OWLAPI's own Turtle parser drops the backslash of escapes such as \n in strings
+            // ("a\nb" becomes "anb"); RDF4J's, which OWLAPI also includes, reads them.
+            format = new RioTurtleDocumentFormat();
+        }
         try {
             return loadDocument(manager, file, format);
         } catch (UnparsableOntologyException e) {
