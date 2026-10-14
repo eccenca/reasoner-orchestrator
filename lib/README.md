@@ -3,14 +3,14 @@
 A Maven repository (standard layout) for libraries that are not on Maven Central. The pom
 declares it as the repository `eccenca-reasoner-lib`.
 
-## JFact 5.0.4-eccenca.2
+## JFact 5.0.4-eccenca.3
 
-`net/sourceforge/owlapi/jfact/5.0.4-eccenca.2/` holds a fork of
+`net/sourceforge/owlapi/jfact/5.0.4-eccenca.3/` holds a fork of
 [JFact](https://github.com/owlcs/jfact) 5.0.3 with fixes for wrong and missing inferences, false
 inconsistencies, run-to-run differences and two crashes. JFact has had no release since 5.0.3 in
 2017; the fixes are meant to be proposed upstream, and once a release has them, this fork can go.
 
-- Built from the fork's tag `jfact-5.0.4-eccenca.2` (commit 0f7b078, branch `fixes`), which is
+- Built from the fork's tag `jfact-5.0.4-eccenca.3` (commit 560247f, branch `fixes`), which is
   owlcs/jfact `version5` at a800202 plus the fixes, each in a commit of its own, and fixes to the
   build. The fork's `CHANGELOG.md` lists the fixes and the upstream issues.
 - The pom is the fork's own, so Maven resolves JFact's dependencies from it, and the SBOM lists
