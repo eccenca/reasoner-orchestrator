@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Changed
 
 - `task tool:trivy` and the GitLab CI install Trivy and Task from their release archives, checked against the release's checksums, whose own checksum is pinned. They used to run install scripts from the web, Trivy's from its `main` branch.
+- The jar no longer contains the six jars that HermiT's OSGi bundle embeds (about 1 MB): Java never loads classes from a jar inside a jar, and the same libraries are in it unpacked.
 
 ### Fixed
 

@@ -299,6 +299,15 @@
                     <exclude>META-INF/*.MF</exclude>
                   </excludes>
                 </filter>
+                <filter>
+                  <artifact>net.sourceforge.owlapi:org.semanticweb.hermit</artifact>
+                  <excludes>
+                    <!-- HermiT's OSGi bundle embeds its dependencies as jars, which Java never
+                         loads from inside another jar; the same libraries are in the jar
+                         unpacked anyway. -->
+                    <exclude>*.jar</exclude>
+                  </excludes>
+                </filter>
               </filters>
             </configuration>
           </execution>
