@@ -25,7 +25,8 @@
     <owlapi.version>5.5.1</owlapi.version>
     <elk.version>0.6.0</elk.version>
     <hermit.version>1.4.5.519</hermit.version>
-    <jfact.version>5.0.3</jfact.version>
+    <!-- A fork of JFact with fixes, from the lib repository (see <repositories>) -->
+    <jfact.version>5.0.4-eccenca.2</jfact.version>
     <owlexplanation.version>5.0.1</owlexplanation.version>
     <slf4j.version>2.0.20</slf4j.version>
     <logback.version>1.6.5</logback.version>
@@ -40,6 +41,15 @@
     <cyclonedx-maven-plugin.version>2.9.3</cyclonedx-maven-plugin.version>
     <maven-surefire-plugin.version>3.6.0</maven-surefire-plugin.version>
   </properties>
+
+  <!-- Libraries that are not on Maven Central, in the Maven repository layout: JFact
+       5.0.4-eccenca.2, a fork of JFact 5.0.3 with fixes. See lib/README.md. -->
+  <repositories>
+    <repository>
+      <id>eccenca-reasoner-lib</id>
+      <url>file://${project.basedir}/lib</url>
+    </repository>
+  </repositories>
 
   <dependencyManagement>
     <dependencies>

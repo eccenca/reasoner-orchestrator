@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Fixed
+
+- `--reasoner jfact` gave wrong and incomplete results, which differed between runs. It now uses JFact 5.0.4-eccenca.2, a fork of JFact 5.0.3 with fixes, from the repository in `lib/` (see `lib/README.md`). JFact no longer misses subsumptions (e.g. `giraffe SubClassOf vegetarian`) or the equivalence of two classes with the same definition, no longer infers wrong subsumptions with datatype restrictions (e.g. pizza's `HighCaloriePizza` and `LowCaloriePizza` both equivalent to `Pizza`), no longer takes equal numbers of different datatypes (e.g. `"3"^^xsd:int` and `"3"^^xsd:integer`) for different values, which made consistent ontologies inconsistent, gives the same result in every run, and accepts `owl:rational` literals such as `"5/8"^^owl:rational` instead of failing.
+
 ## [0.0.3] 2026-10-14
 
 ### Changed

@@ -227,12 +227,16 @@ inverse properties or disjointness of three or more classes are written to RDF w
 - `elk_emr`: ELK wrapped in the geneontology `ExpressionMaterializingReasoner` (EMR), which
   additionally infers existential restrictions (`C SubClassOf: R some D`) as superclasses. There
   is no separate `--emr` flag; requesting `elk_emr` as the reasoner is what triggers it.
-- `jfact`: JFact. Its classification can miss subsumptions that HermiT finds: e.g. with a
-  disjointness between complex class expressions, JFact 5.0.3 (the latest release) confirms
-  `giraffe SubClassOf vegetarian` when asked directly, but leaves it out of the class hierarchy
-  it computes. Where it misses an equivalence between classes, it places one below the other in an
-  order that can change from run to run, so its results can vary between runs. Prefer `hermit`
-  unless JFact is needed.
+- `jfact`: JFact, from a fork of JFact 5.0.3 with fixes (see `lib/README.md`). JFact 5.0.3, the
+  latest release, misses subsumptions and equivalences, infers wrong subsumptions with datatype
+  restrictions, and gives results that vary between runs. With the fixes, its class hierarchy is
+  the same as HermiT's on the pizza, wine, food, koala and travel ontologies, in every run. It
+  still lacks reasoning that HermiT has: keys (`HasKey`), disjoint data properties and parts of
+  datatype reasoning (e.g. with `owl:rational`) give no inferences or inconsistencies (12 of the
+  263 OWL 2 conformance tests for JFact fail this way). It takes `rdf:XMLLiteral` values that differ
+  only in formatting for different values, which can make a consistent ontology inconsistent, e.g.
+  with a functional data property. Its running time can vary widely between runs of the same
+  ontology (food: from 6 seconds to more than 5 minutes). Prefer `hermit` unless JFact is needed.
 - `structural`: OWLAPI's built-in structural reasoner (lightweight, no real inference)
 
 ### Large ontologies and datasets
