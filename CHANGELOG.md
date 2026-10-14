@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - `--skolemize` failed with a StackOverflowError on long RDF lists, e.g. an `owl:oneOf` with more than about 6,000 elements. The IRIs it generates are unchanged.
 - `--skolemize` could give blank nodes in different reference cycles (e.g. anonymous individuals that refer to each other) the same IRI, so the output stated something the input does not. They now get distinct IRIs. The README now explains that the IRIs of such blank nodes are random.
 - An input with the extension `.owl` (or `.xml`, or one naming no format) that isn't RDF/XML failed to load, e.g. OWL/XML or functional syntax as Protégé can save it. It is now read in the format OWLAPI detects. A broken RDF/XML file still gets RDF/XML's error, rather than one per format tried.
+- `explain` copied labels, literals and IRIs into the Markdown as they are, so e.g. a label with `[`, `*` or a line break, a literal containing a Markdown link, or an IRI with an unbalanced parenthesis broke the explanation's formatting. They are now escaped. Axioms that Manchester syntax breaks into two lines are now one line, so they stay in the tree.
 
 ## [0.0.3] 2026-10-14
 

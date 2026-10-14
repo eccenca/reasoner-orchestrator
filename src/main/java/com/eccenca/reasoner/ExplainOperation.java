@@ -243,7 +243,47 @@ public final class ExplainOperation {
 
   private static String link(OWLObject obj, ManchesterOWLSyntaxOWLObjectRendererImpl linked,
       LinkingShortFormProvider linkProvider) {
-    return linkProvider.substitute(linked.render(obj)).trim();
+    return linkProvider.substitute(markdownText(linked.render(obj))).trim();
+  }
+
+  private static final Pattern MARKDOWN_SPECIAL = Pattern.compile("[\\\\`*\\[\\]<>]");
+  private static final Pattern LINE_BREAK = Pattern.compile("[ \\t]*(\\r\\n?|\\n)[ \\t]*");
+  private static final Pattern PLAIN_DESTINATION = Pattern.compile("[^\\s\\p{Cntrl}<>\\\\]+");
+
+  /**
+   * Text that Markdown shows as it is, e.g. a label or a literal: the characters that would start
+   * a code span, emphasis, a link or HTML are escaped, and line breaks, which could end the list
+   * item or start another block, become spaces (as do those of Manchester syntax, which breaks
+   * some axioms into two lines). Underscores are kept: within a word, as in IRI fragments, they
+   * don't start emphasis.
+   */
+  static String markdownText(String text) {
+    String escaped = MARKDOWN_SPECIAL.matcher(text).replaceAll("\\\\$0");
+    return LINE_BREAK.matcher(escaped).replaceAll(" ");
+  }
+
+  /**
+   * An IRI as a Markdown link destination: in angle brackets if Markdown can't read it as it is,
+   * e.g. with an unbalanced parenthesis, which would end the link.
+   */
+  static String markdownDestination(String iri) {
+    if (PLAIN_DESTINATION.matcher(iri).matches() && balancedParentheses(iri)) {
+      return iri;
+    }
+    return "<" + iri.replaceAll("[\\\\<>]", "\\\\$0").replace("\r", "%0D").replace("\n", "%0A")
+        + ">";
+  }
+
+  private static boolean balancedParentheses(String text) {
+    int depth = 0;
+    for (char c : text.toCharArray()) {
+      if (c == '(') {
+        depth++;
+      } else if (c == ')' && --depth < 0) {
+        return false;
+      }
+    }
+    return depth == 0;
   }
 
   /**
@@ -376,7 +416,8 @@ public final class ExplainOperation {
     }
     md.append("# Ontologies used: \n");
     for (Map.Entry<String, String> en : used.entrySet()) {
-      md.append("- <").append(en.getKey()).append("> (").append(en.getValue()).append(")\n");
+      md.append("- <").append(en.getKey()).append("> (").append(markdownText(en.getValue()))
+          .append(")\n");
     }
   }
 
@@ -433,7 +474,8 @@ public final class ExplainOperation {
       if (token == null) {
         token = "ENT" + (counter++) + "END";
         tokenByEntity.put(entity, token);
-        linkByToken.put(token, "[" + labels.getShortForm(entity) + "](" + entity.getIRI() + ")");
+        linkByToken.put(token, "[" + markdownText(labels.getShortForm(entity)) + "]("
+            + markdownDestination(entity.getIRI().toString()) + ")");
       }
       return token;
     }

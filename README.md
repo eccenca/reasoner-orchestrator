@@ -84,7 +84,9 @@ Computes justifications (minimal sets of axioms responsible for an entailment) a
 to a Markdown file, using the OWL Explanation library. As in ROBOT, each justification is shown as a tree: an axiom
 is indented under the axiom it builds on (`A SubClassOf B`, then `B SubClassOf C` one level
 deeper); axioms without a single subject, such as disjointness, and all axioms of an
-inconsistency are listed at the top level.
+inconsistency are listed at the top level. Each entity is a link to its IRI, named by its
+`rdfs:label` or else its IRI fragment. Labels and literals show as they are: characters that
+Markdown would interpret are escaped, and line breaks become spaces, so each axiom is one line.
 
 ```
 java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <mode>] [--axiom <expr>] [--max <n>] --explanation <file.md>
