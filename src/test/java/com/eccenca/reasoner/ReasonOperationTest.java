@@ -4,6 +4,8 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.semanticweb.elk.owlapi.ElkReasonerFactory;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.AxiomType;
@@ -16,6 +18,7 @@ import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.model.OWLSubClassOfAxiom;
 import org.semanticweb.owlapi.reasoner.OWLReasoner;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
+import org.semanticweb.owlapi.reasoner.structural.StructuralReasonerFactory;
 import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.InvocationHandler;
@@ -409,6 +412,53 @@ class ReasonOperationTest {
     assertTrue(output.containsAxiom(df.getOWLSubClassOfAxiom(c, df.getOWLNothing())));
     assertFalse(output.containsAxiom(df.getOWLSubClassOfAxiom(c, d)),
         "an unsatisfiable class must not be listed under every other class");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"false", "true"})
+  void unsatisfiableClass_owlNothingIsNotStatedToBeItsOwnSubclass(String includeIndirect)
+      throws Exception {
+    // OWLAPI's direct generator states C ⊑ owl:Nothing for every unsatisfiable class C, and
+    // stated owl:Nothing ⊑ owl:Nothing too.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = cls(df, "A");
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, cls(df, "B")));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, df.getOWLNothing()));
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(
+        input, REASONER_FACTORY, optionsWith("include-indirect", includeIndirect));
+
+    assertFalse(output.containsAxiom(
+        df.getOWLSubClassOfAxiom(df.getOWLNothing(), df.getOWLNothing())),
+        output.axioms().toList().toString());
+  }
+
+  @Test
+  void reasoner_isDisposedWhenReasoningFails() throws Exception {
+    OWLOntology input =
+        OWLManager.createOWLOntologyManager().createOntology(IRI.create(NS + "onto"));
+    boolean[] disposed = {false};
+    OWLReasoner failing = (OWLReasoner) Proxy.newProxyInstance(
+        OWLReasoner.class.getClassLoader(), new Class<?>[] {OWLReasoner.class},
+        (proxy, method, args) -> {
+          if (method.getName().equals("dispose")) {
+            disposed[0] = true;
+            return null;
+          }
+          throw new IllegalStateException("reasoning failed");
+        });
+    OWLReasonerFactory factory = new StructuralReasonerFactory() {
+      @Override
+      public OWLReasoner createReasoner(OWLOntology ontology) {
+        return failing;
+      }
+    };
+
+    assertThrows(IllegalStateException.class, () -> ReasonOperation.reasonCreateNewOntology(
+        input, factory, ReasonOperation.getDefaultOptions()));
+    assertTrue(disposed[0]);
   }
 
   // --- performance: collecting the inferred axioms must stay linear -------------------------

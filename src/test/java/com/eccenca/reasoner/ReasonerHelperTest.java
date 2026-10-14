@@ -24,6 +24,7 @@ import org.semanticweb.owlapi.util.InferredSubClassAxiomGenerator;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -326,6 +327,20 @@ class ReasonerHelperTest {
         df.getOWLDataProperty(IRI.create(NS + "d"))));
 
     assertEquals(Set.of(), generate("datapropertydomain", true, onto, HERMIT));
+  }
+
+  @Test
+  void generatorNames_dontDependOnTheDefaultLocale() {
+    Locale defaultLocale = Locale.getDefault();
+    try {
+      // In Turkish, "I" lower-cases to a dotless "ı", so "InverseObjectProperties" would no
+      // longer match "inverseobjectproperties".
+      Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+      assertEquals(2, ReasonerHelper.getInferredAxiomGenerators(
+          List.of("InverseObjectProperties", "SameIndividual"), true).size());
+    } finally {
+      Locale.setDefault(defaultLocale);
+    }
   }
 }
 

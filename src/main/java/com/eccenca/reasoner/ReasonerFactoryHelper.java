@@ -2,6 +2,8 @@ package com.eccenca.reasoner;
 
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
 
+import java.util.Locale;
+
 /**
  * Single source of truth for turning a --reasoner name into an OWLReasonerFactory.
  *
@@ -20,7 +22,7 @@ public final class ReasonerFactoryHelper {
       throw new IllegalArgumentException("Reasoner name is required");
     }
 
-    switch (reasonerName.toLowerCase()) {
+    switch (reasonerName.toLowerCase(Locale.ROOT)) {
       case "elk_emr":
         // ELK with entailment minimization via expression materialization
         org.semanticweb.elk.owlapi.ElkReasonerFactory inner =

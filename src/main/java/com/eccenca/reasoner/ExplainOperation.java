@@ -66,7 +66,7 @@ public final class ExplainOperation {
       if (value == null) {
         return ENTAILMENT;
       }
-      switch (value.trim().toLowerCase()) {
+      switch (value.trim().toLowerCase(Locale.ROOT)) {
         case "entailment":
           return ENTAILMENT;
         case "inconsistency":
@@ -128,14 +128,7 @@ public final class ExplainOperation {
    */
   public static Result explain(OWLOntology ontology, OWLReasonerFactory reasonerFactory,
       Mode mode, String axiomExpression, int maxExplanations) {
-
-    // The structural reasoner does no real reasoning: it finds no inconsistency or unsatisfiable
-    // class, and for an entailment it reports a wrong justification (not even the same one each
-    // time) instead of failing.
-    if (reasonerFactory instanceof StructuralReasonerFactory) {
-      throw new IllegalArgumentException("The structural reasoner cannot compute explanations. "
-          + "Use 'hermit' or 'jfact' instead.");
-    }
+    checkReasoner(reasonerFactory);
 
     OWLDataFactory df = ontology.getOWLOntologyManager().getOWLDataFactory();
     ShortFormProvider sfp = createShortFormProvider(ontology);
@@ -241,9 +234,60 @@ public final class ExplainOperation {
     return new Result(md.toString(), axioms);
   }
 
+  /** Throws if the reasoner can't compute explanations. */
+  static void checkReasoner(OWLReasonerFactory reasonerFactory) {
+    // The structural reasoner does no real reasoning: it finds no inconsistency or unsatisfiable
+    // class, and for an entailment it reports a wrong justification (not even the same one each
+    // time) instead of failing.
+    if (reasonerFactory instanceof StructuralReasonerFactory) {
+      throw new IllegalArgumentException("The structural reasoner cannot compute explanations. "
+          + "Use 'hermit' or 'jfact' instead.");
+    }
+  }
+
   private static String link(OWLObject obj, ManchesterOWLSyntaxOWLObjectRendererImpl linked,
       LinkingShortFormProvider linkProvider) {
-    return linkProvider.substitute(linked.render(obj)).trim();
+    return linkProvider.substitute(markdownText(linked.render(obj))).trim();
+  }
+
+  private static final Pattern MARKDOWN_SPECIAL = Pattern.compile("[\\\\`*\\[\\]<>]");
+  private static final Pattern LINE_BREAK = Pattern.compile("[ \\t]*(\\r\\n?|\\n)[ \\t]*");
+  private static final Pattern PLAIN_DESTINATION = Pattern.compile("[^\\s\\p{Cntrl}<>\\\\]+");
+
+  /**
+   * Text that Markdown shows as it is, e.g. a label or a literal: the characters that would start
+   * a code span, emphasis, a link or HTML are escaped, and line breaks, which could end the list
+   * item or start another block, become spaces (as do those of Manchester syntax, which breaks
+   * some axioms into two lines). Underscores are kept: within a word, as in IRI fragments, they
+   * don't start emphasis.
+   */
+  static String markdownText(String text) {
+    String escaped = MARKDOWN_SPECIAL.matcher(text).replaceAll("\\\\$0");
+    return LINE_BREAK.matcher(escaped).replaceAll(" ");
+  }
+
+  /**
+   * An IRI as a Markdown link destination: in angle brackets if Markdown can't read it as it is,
+   * e.g. with an unbalanced parenthesis, which would end the link.
+   */
+  static String markdownDestination(String iri) {
+    if (PLAIN_DESTINATION.matcher(iri).matches() && balancedParentheses(iri)) {
+      return iri;
+    }
+    return "<" + iri.replaceAll("[\\\\<>]", "\\\\$0").replace("\r", "%0D").replace("\n", "%0A")
+        + ">";
+  }
+
+  private static boolean balancedParentheses(String text) {
+    int depth = 0;
+    for (char c : text.toCharArray()) {
+      if (c == '(') {
+        depth++;
+      } else if (c == ')' && --depth < 0) {
+        return false;
+      }
+    }
+    return depth == 0;
   }
 
   /**
@@ -376,7 +420,8 @@ public final class ExplainOperation {
     }
     md.append("# Ontologies used: \n");
     for (Map.Entry<String, String> en : used.entrySet()) {
-      md.append("- <").append(en.getKey()).append("> (").append(en.getValue()).append(")\n");
+      md.append("- <").append(en.getKey()).append("> (").append(markdownText(en.getValue()))
+          .append(")\n");
     }
   }
 
@@ -433,7 +478,8 @@ public final class ExplainOperation {
       if (token == null) {
         token = "ENT" + (counter++) + "END";
         tokenByEntity.put(entity, token);
-        linkByToken.put(token, "[" + labels.getShortForm(entity) + "](" + entity.getIRI() + ")");
+        linkByToken.put(token, "[" + markdownText(labels.getShortForm(entity)) + "]("
+            + markdownDestination(entity.getIRI().toString()) + ")");
       }
       return token;
     }
@@ -583,10 +629,9 @@ public final class ExplainOperation {
   }
 
   /**
-   * A short-form provider that prefers rdfs:label (falling back to the IRI fragment), so the
-   * rendered Markdown is human-readable rather than a wall of full IRIs.
+   * Resolves a name with the first checker that knows it. A name may be in single quotes, as
+   * Manchester syntax writes names with spaces, e.g. 'Vegetarian Pizza'.
    */
-  /** Resolves a name with the first checker that knows it. */
   private static final class FirstMatchEntityChecker implements OWLEntityChecker {
     private final OWLEntityChecker first;
     private final OWLEntityChecker second;
@@ -596,42 +641,50 @@ public final class ExplainOperation {
       this.second = second;
     }
 
-    private static <T> T firstOf(T found, java.util.function.Supplier<T> fallback) {
-      return found != null ? found : fallback.get();
+    private <T> T find(String name,
+        java.util.function.BiFunction<OWLEntityChecker, String, T> get) {
+      String unquoted = name.length() > 1 && name.startsWith("'") && name.endsWith("'")
+          ? name.substring(1, name.length() - 1)
+          : name;
+      T found = get.apply(first, unquoted);
+      return found != null ? found : get.apply(second, unquoted);
     }
 
     @Override
     public OWLClass getOWLClass(String name) {
-      return firstOf(first.getOWLClass(name), () -> second.getOWLClass(name));
+      return find(name, OWLEntityChecker::getOWLClass);
     }
 
     @Override
     public OWLObjectProperty getOWLObjectProperty(String name) {
-      return firstOf(first.getOWLObjectProperty(name), () -> second.getOWLObjectProperty(name));
+      return find(name, OWLEntityChecker::getOWLObjectProperty);
     }
 
     @Override
     public OWLDataProperty getOWLDataProperty(String name) {
-      return firstOf(first.getOWLDataProperty(name), () -> second.getOWLDataProperty(name));
+      return find(name, OWLEntityChecker::getOWLDataProperty);
     }
 
     @Override
     public OWLNamedIndividual getOWLIndividual(String name) {
-      return firstOf(first.getOWLIndividual(name), () -> second.getOWLIndividual(name));
+      return find(name, OWLEntityChecker::getOWLIndividual);
     }
 
     @Override
     public OWLDatatype getOWLDatatype(String name) {
-      return firstOf(first.getOWLDatatype(name), () -> second.getOWLDatatype(name));
+      return find(name, OWLEntityChecker::getOWLDatatype);
     }
 
     @Override
     public OWLAnnotationProperty getOWLAnnotationProperty(String name) {
-      return firstOf(first.getOWLAnnotationProperty(name),
-          () -> second.getOWLAnnotationProperty(name));
+      return find(name, OWLEntityChecker::getOWLAnnotationProperty);
     }
   }
 
+  /**
+   * A short-form provider that prefers rdfs:label (falling back to the IRI fragment), so the
+   * rendered Markdown is human-readable rather than a wall of full IRIs.
+   */
   private static ShortFormProvider createShortFormProvider(OWLOntology ontology) {
     OWLOntologyManager manager = ontology.getOWLOntologyManager();
     OWLDataFactory df = manager.getOWLDataFactory();

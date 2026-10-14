@@ -157,6 +157,8 @@ public final class ExplainCommand {
     } else if (o.skolemBase != null || o.skolemScope != null) {
       throw new IllegalArgumentException("--skolem-base and --skolem-scope require --skolemize");
     }
+    // Checked now, not only after loading the ontology, which can take long.
+    ExplainOperation.checkReasoner(ReasonerFactoryHelper.getReasonerFactory(o.reasonerName));
     return o;
   }
 

@@ -11,6 +11,7 @@ import org.semanticweb.owlapi.model.AddImport;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLAxiom;
 import org.semanticweb.owlapi.model.OWLClass;
+import org.semanticweb.owlapi.model.OWLClassExpression;
 import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLNamedIndividual;
 import org.semanticweb.owlapi.model.OWLObjectProperty;
@@ -191,6 +192,23 @@ class ExplainOperationTest {
         onto, HERMIT, ExplainOperation.Mode.ENTAILMENT, "A SubClassOf: B", 1));
   }
 
+  /** Manchester syntax puts names with spaces in single quotes; any name may be quoted. */
+  @Test
+  void entailment_axiomExpressionMayQuoteNames() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(onto, df.getOWLAnnotationAssertionAxiom(
+        df.getRDFSLabel(), a.getIRI(), df.getOWLLiteral("Alpha Beta")));
+
+    assertNotEquals("No explanations found.\n", ExplainOperation.explainAsMarkdown(
+        onto, HERMIT, ExplainOperation.Mode.ENTAILMENT, "'Alpha Beta' SubClassOf: 'B'", 1));
+  }
+
   /**
    * As in ROBOT, a justification is a tree: each axiom indented under the axiom whose right-hand
    * side it is about. An axiom without a subject (a disjointness) stays at the top level.
@@ -220,6 +238,78 @@ class ExplainOperationTest {
         "  - " + String.format(link, "C") + " DisjointWith " + String.format(link, "D"),
         "");
     assertTrue(markdown.contains(expected), markdown);
+  }
+
+  /**
+   * Labels and literals are shown as they are: they can't add code, emphasis, links or HTML, nor
+   * end the list item with a line break.
+   */
+  @Test
+  void markdown_showsLabelsAndLiteralsAsTheyAre() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLClassExpression hasValue = df.getOWLDataHasValue(
+        df.getOWLDataProperty(IRI.create(NS + "p")), df.getOWLLiteral("line\n# [q](r)"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, hasValue));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(hasValue, b));
+    manager.addAxiom(onto, df.getOWLAnnotationAssertionAxiom(
+        df.getRDFSLabel(), a.getIRI(), df.getOWLLiteral("A [x] *y* `z` <b>\nnext")));
+
+    String markdown = ExplainOperation.explainAsMarkdown(
+        onto, HERMIT, ExplainOperation.Mode.ENTAILMENT, "A SubClassOf: B", 1);
+
+    assertTrue(markdown.contains("[A \\[x\\] \\*y\\* \\`z\\` \\<b\\> next](" + NS + "A)"),
+        markdown);
+    assertTrue(markdown.contains(" value \"line # \\[q\\](r)\""), markdown);
+  }
+
+  /** A balanced pair of parentheses, as in DBpedia's IRIs, can stay in a link; one alone can't. */
+  @Test
+  void markdown_linksToIrisWithParentheses() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass balanced = df.getOWLClass(IRI.create(NS + "A_(1)"));
+    OWLClass unbalanced = df.getOWLClass(IRI.create(NS + "B)"));
+    OWLClass c = df.getOWLClass(IRI.create(NS + "C"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(balanced, unbalanced));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(balanced, c));
+    manager.addAxiom(onto, df.getOWLDisjointClassesAxiom(unbalanced, c));
+    manager.addAxiom(onto, df.getOWLAnnotationAssertionAxiom(
+        df.getRDFSLabel(), balanced.getIRI(), df.getOWLLiteral("Balanced")));
+    manager.addAxiom(onto, df.getOWLAnnotationAssertionAxiom(
+        df.getRDFSLabel(), unbalanced.getIRI(), df.getOWLLiteral("Unbalanced")));
+
+    String markdown = ExplainOperation.explainAsMarkdown(
+        onto, HERMIT, ExplainOperation.Mode.UNSATISFIABILITY, null, 1);
+
+    assertTrue(markdown.contains("[Balanced](" + NS + "A_(1))"), markdown);
+    assertTrue(markdown.contains("[Unbalanced](<" + NS + "B)>)"), markdown);
+  }
+
+  /** Manchester syntax breaks some axioms into two lines; the second would leave the tree. */
+  @Test
+  void markdown_showsEachAxiomOnOneLine() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLClass c = df.getOWLClass(IRI.create(NS + "C"));
+    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a,
+        df.getOWLObjectAllValuesFrom(p, df.getOWLObjectUnionOf(b, c))));
+
+    String markdown = ExplainOperation.explainAsMarkdown(
+        onto, HERMIT, ExplainOperation.Mode.ENTAILMENT, "A SubClassOf: p only (B or C)", 1);
+
+    String link = "[%1$s](" + NS + "%1$s)";
+    assertTrue(markdown.contains("  - " + String.format(link, "A") + " SubClassOf "
+        + String.format(link, "p") + " only (" + String.format(link, "B") + " or "
+        + String.format(link, "C") + ")\n"), markdown);
   }
 
   // --- maxExplanations -------------------------------------------------------------------------

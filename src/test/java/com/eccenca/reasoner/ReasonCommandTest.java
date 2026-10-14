@@ -175,6 +175,22 @@ class ReasonCommandTest {
     assertEquals("jfact", parse("--reasoner", "jfact", "--reduce").effectiveReduceReasonerName());
   }
 
+  @Test
+  void parse_reduceReasonerWithoutReduce_isRejected() {
+    assertEquals("--reduce-reasoner requires --reduce",
+        parseError("--reduce-reasoner", "hermit").getMessage());
+    assertEquals("--reduce-reasoner requires --reduce",
+        parseError("--reduce", "false", "--reduce-reasoner", "hermit").getMessage());
+  }
+
+  // Before the input (here a file that doesn't exist) is loaded, which can take long.
+  @Test
+  void parse_unknownReasoner_isRejected() {
+    assertTrue(parseError("--reasoner", "nope").getMessage().startsWith("Unknown reasoner: nope"));
+    assertTrue(parseError("--reduce", "--reduce-reasoner", "nope").getMessage()
+        .startsWith("Unknown reasoner: nope"));
+  }
+
   // --- parse: errors ------------------------------------------------------------------------
 
   @Test

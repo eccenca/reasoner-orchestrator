@@ -1,17 +1,27 @@
 package com.eccenca.reasoner;
 
+import com.eccenca.reasoner.emr.ExpressionMaterializingReasoner;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.semanticweb.elk.owlapi.ElkReasonerFactory;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.AddImport;
 import org.semanticweb.owlapi.model.IRI;
+import org.semanticweb.owlapi.model.OWLAxiom;
 import org.semanticweb.owlapi.model.OWLClass;
+import org.semanticweb.owlapi.model.OWLClassExpression;
 import org.semanticweb.owlapi.model.OWLDataFactory;
 import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
+import org.semanticweb.owlapi.reasoner.OWLReasoner;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
+import org.semanticweb.owlapi.util.InferredAxiomGenerator;
 
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -96,6 +106,47 @@ class ReasonOperationEmrTest {
     assertFalse(
         output.containsAxiom(df.getOWLSubClassOfAxiom(e, df.getOWLObjectSomeValuesFrom(p, f))),
         "direct-only mode should not surface an ancestor restriction reachable only via E2");
+  }
+
+  /**
+   * The EMR wrapper answers as if there were no helper classes, also after materializing: the
+   * axiom generators give the same axioms as with plain ELK, whether they run before or after.
+   * Z's only named superclass is the domain D of p, above the helper class for "p some X".
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void elkEmr_afterMaterializing_answersAsWithoutHelperClasses(boolean direct) throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    OWLClassExpression pSomeX = df.getOWLObjectSomeValuesFrom(p, cls(df, "X"));
+    manager.addAxiom(input, df.getOWLObjectPropertyDomainAxiom(p, cls(df, "D")));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "Z"), pSomeX));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "Y"), cls(df, "Z")));
+    manager.addAxiom(input, df.getOWLEquivalentClassesAxiom(cls(df, "E"),
+        df.getOWLObjectSomeValuesFrom(p, cls(df, "A"))));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "B"), cls(df, "A")));
+    manager.addAxiom(input, df.getOWLClassAssertionAxiom(
+        pSomeX, df.getOWLNamedIndividual(IRI.create(NS + "i"))));
+    List<InferredAxiomGenerator<? extends OWLAxiom>> gens =
+        ReasonerHelper.getInferredAxiomGenerators(
+            List.of("subclass", "equivalentclass", "classassertion"), direct);
+
+    Set<OWLAxiom> expected = new HashSet<>();
+    OWLReasoner elk = new ElkReasonerFactory().createReasoner(input);
+    gens.forEach(gen -> expected.addAll(gen.createAxioms(df, elk)));
+    elk.dispose();
+    ExpressionMaterializingReasoner emr = (ExpressionMaterializingReasoner)
+        ReasonerFactoryHelper.getReasonerFactory("elk_emr").createReasoner(input);
+    emr.materializeExpressions();
+    Set<OWLAxiom> actual = new HashSet<>();
+    gens.forEach(gen -> actual.addAll(gen.createAxioms(df, emr)));
+    emr.dispose();
+
+    assertTrue(expected.contains(df.getOWLSubClassOfAxiom(cls(df, "Z"), cls(df, "D"))),
+        expected.toString());
+    assertEquals(expected, actual);
   }
 
   /**

@@ -2,6 +2,9 @@ version: '3'
 
 vars:
   TRIVY_VERSION: v0.75.0
+  # SHA-256 of that release's trivy_<version>_checksums.txt, which has the checksums of its
+  # archives. Update it together with TRIVY_VERSION.
+  TRIVY_CHECKSUMS_SHA256: 43a87485d39b60dae55cb1a14725dddd612040c0b1ec4caa88948c07d6c06219
   TRIVY_BIN: '.bin/trivy{{if eq OS "windows"}}.exe{{end}}'
 
 tasks:
@@ -58,10 +61,27 @@ tasks:
       # Re-install when TRIVY_VERSION changes, not only when the binary is missing (CI caches .bin).
       - test -f {{.TRIVY_BIN}}
       - '[[ "$({{.TRIVY_BIN}} --version)" == *"Version: {{trimPrefix "v" .TRIVY_VERSION}}"* ]]'
+    vars:
+      TRIVY_CHECKSUMS: 'trivy_{{trimPrefix "v" .TRIVY_VERSION}}_checksums.txt'
+      TRIVY_ARCHIVE: >-
+        trivy_{{trimPrefix "v" .TRIVY_VERSION}}_{{if eq OS "darwin"}}macOS{{else}}Linux{{end}}-{{if eq ARCH "arm64"}}ARM64{{else}}64bit{{end}}.tar.gz
     cmds:
-      - cmd: mkdir -p ./.bin
-        platforms: [linux, darwin]
-      - cmd: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b ./.bin {{.TRIVY_VERSION}}
+      # The release archive, checked against the release's checksums, whose own checksum is
+      # pinned above: no install script from a branch that may change.
+      - cmd: |
+          set -eu
+          sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+          url=https://github.com/aquasecurity/trivy/releases/download/{{.TRIVY_VERSION}}
+          mkdir -p ./.bin
+          cd ./.bin
+          curl -sSfL -o {{.TRIVY_CHECKSUMS}} "$url/{{.TRIVY_CHECKSUMS}}"
+          echo "{{.TRIVY_CHECKSUMS_SHA256}}  {{.TRIVY_CHECKSUMS}}" > checksums.sha256
+          sha256 -c checksums.sha256
+          curl -sSfL -o {{.TRIVY_ARCHIVE}} "$url/{{.TRIVY_ARCHIVE}}"
+          grep "  {{.TRIVY_ARCHIVE}}\$" {{.TRIVY_CHECKSUMS}} > archive.sha256
+          sha256 -c archive.sha256
+          tar -xzf {{.TRIVY_ARCHIVE}} trivy
+          rm {{.TRIVY_CHECKSUMS}} {{.TRIVY_ARCHIVE}} checksums.sha256 archive.sha256
         platforms: [linux, darwin]
       - cmd: >-
           powershell -NoProfile -Command

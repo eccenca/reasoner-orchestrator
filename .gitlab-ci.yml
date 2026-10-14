@@ -17,6 +17,9 @@ variables:
   MAVEN_ARGS: "--batch-mode --no-transfer-progress --errors"
   # Pinned so the pipeline is reproducible; matches the version used locally.
   TASK_VERSION: "v3.52.0"
+  # SHA-256 of that release's task_checksums.txt, which has the checksums of its archives.
+  # Update it together with TASK_VERSION.
+  TASK_CHECKSUMS_SHA256: "b51b3541b052339fd1bfbd7b2008a546a56f257e0a6808aaca66dfd7d69d5ac6"
   # The project version is computed from git tags (.mvn/maven-git-versioning-extension.xml):
   # fetch the full history and all tags, which GitLab doesn't by default.
   GIT_DEPTH: 0
@@ -52,7 +55,17 @@ check:
   before_script:
     # The Taskfile shells out to curl (trivy install); the image may not ship it.
     - command -v curl >/dev/null 2>&1 || apk add --no-cache curl
-    - sh -c "$(curl --location https://taskfile.dev/install.sh)" -- -d -b /usr/local/bin "$TASK_VERSION"
+    # Task's release archive, checked against the release's checksums, whose own checksum is
+    # pinned above: no install script from the web.
+    - TASK_ARCHIVE="task_linux_$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/').tar.gz"
+    - TASK_URL="https://github.com/go-task/task/releases/download/$TASK_VERSION"
+    - curl -sSfL -o /tmp/task_checksums.txt "$TASK_URL/task_checksums.txt"
+    - echo "$TASK_CHECKSUMS_SHA256  task_checksums.txt" > /tmp/checksums.sha256
+    - (cd /tmp && sha256sum -c checksums.sha256)
+    - curl -sSfL -o "/tmp/$TASK_ARCHIVE" "$TASK_URL/$TASK_ARCHIVE"
+    - grep "  $TASK_ARCHIVE\$" /tmp/task_checksums.txt > /tmp/archive.sha256
+    - (cd /tmp && sha256sum -c archive.sha256)
+    - tar -xzf "/tmp/$TASK_ARCHIVE" -C /usr/local/bin task
     - task --version
   script:
     - task check
