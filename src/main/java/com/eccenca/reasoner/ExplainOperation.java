@@ -625,10 +625,9 @@ public final class ExplainOperation {
   }
 
   /**
-   * A short-form provider that prefers rdfs:label (falling back to the IRI fragment), so the
-   * rendered Markdown is human-readable rather than a wall of full IRIs.
+   * Resolves a name with the first checker that knows it. A name may be in single quotes, as
+   * Manchester syntax writes names with spaces, e.g. 'Vegetarian Pizza'.
    */
-  /** Resolves a name with the first checker that knows it. */
   private static final class FirstMatchEntityChecker implements OWLEntityChecker {
     private final OWLEntityChecker first;
     private final OWLEntityChecker second;
@@ -638,42 +637,50 @@ public final class ExplainOperation {
       this.second = second;
     }
 
-    private static <T> T firstOf(T found, java.util.function.Supplier<T> fallback) {
-      return found != null ? found : fallback.get();
+    private <T> T find(String name,
+        java.util.function.BiFunction<OWLEntityChecker, String, T> get) {
+      String unquoted = name.length() > 1 && name.startsWith("'") && name.endsWith("'")
+          ? name.substring(1, name.length() - 1)
+          : name;
+      T found = get.apply(first, unquoted);
+      return found != null ? found : get.apply(second, unquoted);
     }
 
     @Override
     public OWLClass getOWLClass(String name) {
-      return firstOf(first.getOWLClass(name), () -> second.getOWLClass(name));
+      return find(name, OWLEntityChecker::getOWLClass);
     }
 
     @Override
     public OWLObjectProperty getOWLObjectProperty(String name) {
-      return firstOf(first.getOWLObjectProperty(name), () -> second.getOWLObjectProperty(name));
+      return find(name, OWLEntityChecker::getOWLObjectProperty);
     }
 
     @Override
     public OWLDataProperty getOWLDataProperty(String name) {
-      return firstOf(first.getOWLDataProperty(name), () -> second.getOWLDataProperty(name));
+      return find(name, OWLEntityChecker::getOWLDataProperty);
     }
 
     @Override
     public OWLNamedIndividual getOWLIndividual(String name) {
-      return firstOf(first.getOWLIndividual(name), () -> second.getOWLIndividual(name));
+      return find(name, OWLEntityChecker::getOWLIndividual);
     }
 
     @Override
     public OWLDatatype getOWLDatatype(String name) {
-      return firstOf(first.getOWLDatatype(name), () -> second.getOWLDatatype(name));
+      return find(name, OWLEntityChecker::getOWLDatatype);
     }
 
     @Override
     public OWLAnnotationProperty getOWLAnnotationProperty(String name) {
-      return firstOf(first.getOWLAnnotationProperty(name),
-          () -> second.getOWLAnnotationProperty(name));
+      return find(name, OWLEntityChecker::getOWLAnnotationProperty);
     }
   }
 
+  /**
+   * A short-form provider that prefers rdfs:label (falling back to the IRI fragment), so the
+   * rendered Markdown is human-readable rather than a wall of full IRIs.
+   */
   private static ShortFormProvider createShortFormProvider(OWLOntology ontology) {
     OWLOntologyManager manager = ontology.getOWLOntologyManager();
     OWLDataFactory df = manager.getOWLDataFactory();

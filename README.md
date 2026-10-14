@@ -109,6 +109,7 @@ java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <m
 - `--axiom <expr>` or `-a <expr>`: The axiom to explain, in **Manchester syntax** (e.g.
   `"Cat SubClassOf: Animal"`). **Required for `-M entailment`**, ignored otherwise. Entity names
   are resolved against the ontology and its imports (by `rdfs:label` or IRI fragment); full IRIs in `<...>` also work.
+  A name with spaces goes in single quotes, as usual in Manchester syntax: `"'Vegetarian Pizza' SubClassOf: Pizza"`.
 - `--max <n>` or `-m <n>`: Maximum number of explanations to compute per entailment. Default: `1`.
 - `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports.
 - `--explanation <file.md>` or `-e <file.md>`: Output Markdown file. **Required.**

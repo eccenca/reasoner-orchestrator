@@ -192,6 +192,23 @@ class ExplainOperationTest {
         onto, HERMIT, ExplainOperation.Mode.ENTAILMENT, "A SubClassOf: B", 1));
   }
 
+  /** Manchester syntax puts names with spaces in single quotes; any name may be quoted. */
+  @Test
+  void entailment_axiomExpressionMayQuoteNames() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(onto, df.getOWLAnnotationAssertionAxiom(
+        df.getRDFSLabel(), a.getIRI(), df.getOWLLiteral("Alpha Beta")));
+
+    assertNotEquals("No explanations found.\n", ExplainOperation.explainAsMarkdown(
+        onto, HERMIT, ExplainOperation.Mode.ENTAILMENT, "'Alpha Beta' SubClassOf: 'B'", 1));
+  }
+
   /**
    * As in ROBOT, a justification is a tree: each axiom indented under the axiom whose right-hand
    * side it is about. An axiom without a subject (a disjointness) stays at the top level.
