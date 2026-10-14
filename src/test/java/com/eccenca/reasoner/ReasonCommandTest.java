@@ -114,10 +114,11 @@ class ReasonCommandTest {
   @Test
   void parse_booleanFlags_bareMeansTrue() {
     ReasonCommand.Options o = parse("--include-indirect", "--exclude-external-entities",
-        "--reduce");
+        "--reduce", "--local-imports-only");
     assertTrue(o.includeIndirect);
     assertTrue(o.excludeExternalEntities);
     assertTrue(o.reduce);
+    assertTrue(o.localImportsOnly);
   }
 
   @Test
@@ -172,6 +173,22 @@ class ReasonCommandTest {
   @Test
   void parse_withoutReduceReasoner_reduceReusesReasoner() {
     assertEquals("jfact", parse("--reasoner", "jfact", "--reduce").effectiveReduceReasonerName());
+  }
+
+  @Test
+  void parse_reduceReasonerWithoutReduce_isRejected() {
+    assertEquals("--reduce-reasoner requires --reduce",
+        parseError("--reduce-reasoner", "hermit").getMessage());
+    assertEquals("--reduce-reasoner requires --reduce",
+        parseError("--reduce", "false", "--reduce-reasoner", "hermit").getMessage());
+  }
+
+  // Before the input (here a file that doesn't exist) is loaded, which can take long.
+  @Test
+  void parse_unknownReasoner_isRejected() {
+    assertTrue(parseError("--reasoner", "nope").getMessage().startsWith("Unknown reasoner: nope"));
+    assertTrue(parseError("--reduce", "--reduce-reasoner", "nope").getMessage()
+        .startsWith("Unknown reasoner: nope"));
   }
 
   // --- parse: errors ------------------------------------------------------------------------
@@ -339,9 +356,9 @@ class ReasonCommandTest {
 
   @Test
   void run_pluginInvocation_elk_infersClassAssertionsOnly() throws Exception {
-    // ELK does not implement getObjectPropertyValues: OWLAPI's InferredOntologyGenerator
-    // catches the UnsupportedOperationException, logs a warning and produces no property
-    // assertions. The run itself still succeeds.
+    // ELK does not implement getObjectPropertyValues: ReasonOperation skips the generator on the
+    // UnsupportedOperationException with a warning and produces no property assertions. The run
+    // itself still succeeds.
     Set<String> result = pluginReason("elk");
     assertTrue(result.contains(X_TYPE_B), result.toString());
     assertFalse(result.contains(X_Q_Y), result.toString());

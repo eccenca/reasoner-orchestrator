@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SkolemizerTest {
 
   private static final String OWL = "http://www.w3.org/2002/07/owl#";
+  private static final String RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 
   /** A ⊑ ∃p.B and C ⊑ ∃p.B as OWLAPI writes them: one restriction blank node per axiom. */
   private static final String TWO_RESTRICTIONS = String.join("\n",
@@ -49,6 +50,20 @@ class SkolemizerTest {
       "_:r2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <" + OWL + "Restriction> .",
       "_:r2 <" + OWL + "onProperty> <http://ex.org/p> .",
       "_:r2 <" + OWL + "someValuesFrom> <http://ex.org/B> .",
+      "");
+
+  /** A ⊑ ∃p.(B ⊓ C): restriction -> intersection -> two RDF list cells. */
+  private static final String NESTED = String.join("\n",
+      "<http://ex.org/A> <http://www.w3.org/2000/01/rdf-schema#subClassOf> _:r .",
+      "_:r <" + RDF + "type> <" + OWL + "Restriction> .",
+      "_:r <" + OWL + "onProperty> <http://ex.org/p> .",
+      "_:r <" + OWL + "someValuesFrom> _:i .",
+      "_:i <" + RDF + "type> <" + OWL + "Class> .",
+      "_:i <" + OWL + "intersectionOf> _:l1 .",
+      "_:l1 <" + RDF + "first> <http://ex.org/B> .",
+      "_:l1 <" + RDF + "rest> _:l2 .",
+      "_:l2 <" + RDF + "first> <http://ex.org/C> .",
+      "_:l2 <" + RDF + "rest> <" + RDF + "nil> .",
       "");
 
   private static final ValueFactory VF = SimpleValueFactory.getInstance();
@@ -170,6 +185,18 @@ class SkolemizerTest {
   }
 
   @Test
+  void irisDoNotChangeWithoutANewVersionPrefix() throws Exception {
+    // Computed by version 0.0.3. A change of the implementation must not change the IRIs,
+    // unless it also changes the version prefix of the hashed names.
+    String expected = NESTED
+        .replace("_:r", "<urn:uuid:4f4a26e1-ee4e-5ccf-bebd-f876b8352f10>")
+        .replace("_:i", "<urn:uuid:cb9a73e9-8a1a-5ec0-b99b-23a6803b5dd5>")
+        .replace("_:l1", "<urn:uuid:ca5c5121-efb4-52c9-94f7-aa8993d672ff>")
+        .replace("_:l2", "<urn:uuid:097ed951-05bd-588a-9e66-c951397fb652>");
+    assertEquals(parse(expected), new Skolemizer(null, "g").skolemize(parse(NESTED)));
+  }
+
+  @Test
   void cycleOfBlankNodes_getsRandomIrisWithoutLosingTriples() throws Exception {
     Model original = parse(String.join("\n",
         "_:a <http://ex.org/knows> _:b .",
@@ -179,6 +206,27 @@ class SkolemizerTest {
 
     assertEquals(2, result.size());
     assertTrue(Models.isomorphic(original, deskolemize(result, Skolemizer.DEFAULT_BASE)));
+  }
+
+  @Test
+  void blankNodesInDifferentCycles_doNotGetTheSameIri() throws Exception {
+    // _:b1 and _:b2 differ only in the cycles they are in.
+    String nt = String.join("\n",
+        "_:a1 <http://ex.org/knows> _:b1 .",
+        "_:b1 <http://ex.org/knows> _:a1 .",
+        "_:a1 <http://ex.org/likes> <http://ex.org/x> .",
+        "_:a2 <http://ex.org/knows> _:b2 .",
+        "_:b2 <http://ex.org/knows> _:a2 .",
+        "_:a2 <http://ex.org/likes> <http://ex.org/y> .",
+        "");
+    // Whether they got the same IRI used to depend on the order they were visited in, i.e. on
+    // the blank node labels, which differ in each parse.
+    for (int i = 0; i < 20; i++) {
+      Model original = parse(nt);
+      Model result = new Skolemizer(null, null).skolemize(original);
+      assertTrue(Models.isomorphic(original, deskolemize(result, Skolemizer.DEFAULT_BASE)),
+          result.toString());
+    }
   }
 
   // --- serialized documents ---------------------------------------------------------------------
@@ -234,6 +282,24 @@ class SkolemizerTest {
     String cycle = "_:a <http://ex.org/knows> _:b .\n_:b <http://ex.org/knows> _:a .\n";
     Model result = streamed(new Skolemizer(null, null), cycle, RDFFormat.NTRIPLES);
     assertTrue(Models.isomorphic(parse(cycle), deskolemize(result, Skolemizer.DEFAULT_BASE)));
+  }
+
+  @Test
+  void longList_doesNotOverflowTheStack() throws Exception {
+    // An RDF list nests one blank node per element.
+    int n = 20000;
+    StringBuilder nt = new StringBuilder("<http://ex.org/C> <" + OWL + "oneOf> _:l0 .\n");
+    for (int i = 0; i < n; i++) {
+      nt.append("_:l" + i + " <" + RDF + "first> <http://ex.org/i" + i + "> .\n");
+      nt.append("_:l" + i + " <" + RDF + "rest> "
+          + (i + 1 < n ? "_:l" + (i + 1) : "<" + RDF + "nil>") + " .\n");
+    }
+    Skolemizer skolemizer = new Skolemizer(null, "g");
+    Model result = skolemizer.skolemize(parse(nt.toString()));
+
+    assertEquals(2 * n + 1, result.size());
+    assertEquals(n, skolemIris(result, Skolemizer.DEFAULT_BASE).size());
+    assertEquals(result, streamed(skolemizer, nt.toString(), RDFFormat.NTRIPLES));
   }
 
   enum Format {

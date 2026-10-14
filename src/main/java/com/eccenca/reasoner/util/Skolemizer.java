@@ -30,8 +30,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -59,7 +61,8 @@ import java.util.UUID;
  * when they only produce duplicate triples.
  *
  * Blank nodes in a reference cycle (which OWLAPI does not produce for class expressions) have no
- * well-defined content; they get random UUIDs instead, and a warning is logged.
+ * well-defined content. Random UUIDs stand in for it, so the IRIs of these blank nodes, and of the
+ * blank nodes connected to them, differ between runs; a warning is logged.
  */
 public final class Skolemizer {
 
@@ -200,6 +203,9 @@ public final class Skolemizer {
   /**
    * Computes the ids of the blank nodes in a set of statements. Only statements with a blank
    * node as subject or object are used.
+   *
+   * Contents and ids are computed depth-first with an explicit stack instead of recursion: an RDF
+   * list nests one blank node per element, so a recursion overflows the call stack on long lists.
    */
   private final class Hashing {
     private final Map<BNode, List<Statement>> outgoing = new HashMap<>();
@@ -208,7 +214,8 @@ public final class Skolemizer {
     private final Map<BNode, String> ids = new HashMap<>();
     private final Set<BNode> visitingContent = new HashSet<>();
     private final Set<BNode> visitingIds = new HashSet<>();
-    private final Set<BNode> cyclic = new HashSet<>();
+    /** Random ids of the nodes found in a reference cycle. */
+    private final Map<BNode, String> cyclic = new HashMap<>();
 
     Hashing(Iterable<Statement> statements) {
       for (Statement st : statements) {
@@ -229,65 +236,126 @@ public final class Skolemizer {
         id(node);
       }
       if (!cyclic.isEmpty()) {
-        logger.warn("{} blank node(s) are part of a reference cycle and got random UUIDs.",
-            cyclic.size());
+        logger.warn("Some blank nodes form a reference cycle: their IRIs, and those of the blank "
+            + "nodes connected to them, are random and differ between runs.");
       }
       return ids;
     }
 
     /** Canonical content of a node: its outgoing triples, nested blank nodes by content. */
     private String content(BNode node) {
+      Deque<Frame> stack = new ArrayDeque<>();
+      String result = enterContent(node, stack);
+      while (!stack.isEmpty()) {
+        Frame frame = stack.peek();
+        if (result != null) {
+          // The content of the blank node object of the statement visited last.
+          frame.lines.add(predicate(frame.statements.get(frame.next - 1)) + " _:" + result);
+          result = null;
+        }
+        if (frame.next < frame.statements.size()) {
+          Statement st = frame.statements.get(frame.next++);
+          if (st.getObject() instanceof BNode) {
+            result = enterContent((BNode) st.getObject(), stack);
+          } else {
+            frame.lines.add(predicate(st) + " " + NTriplesUtil.toNTriplesString(st.getObject()));
+          }
+        } else {
+          stack.pop();
+          visitingContent.remove(frame.node);
+          Collections.sort(frame.lines);
+          result = uuid5(NAMESPACE, VERSION + ":content\n" + String.join("\n", frame.lines))
+              .toString();
+          content.put(frame.node, result);
+        }
+      }
+      return result;
+    }
+
+    /**
+     * The content of a node if it is known, or the node's random id if it is being visited (it is
+     * in a cycle); otherwise null, after pushing a frame that computes it.
+     */
+    private String enterContent(BNode node, Deque<Frame> stack) {
       String known = content.get(node);
       if (known != null) {
         return known;
       }
       if (!visitingContent.add(node)) {
-        cyclic.add(node);
-        return "cycle";
+        // Unique, so that blank nodes in different cycles don't get the same content.
+        return cyclic.computeIfAbsent(node, k -> UUID.randomUUID().toString());
       }
-      List<String> lines = new ArrayList<>();
-      for (Statement st : outgoing.getOrDefault(node, Collections.emptyList())) {
-        Value object = st.getObject();
-        String o = object instanceof BNode
-            ? "_:" + content((BNode) object)
-            : NTriplesUtil.toNTriplesString(object);
-        lines.add(NTriplesUtil.toNTriplesString(st.getPredicate()) + " " + o);
-      }
-      visitingContent.remove(node);
-      Collections.sort(lines);
-      String result = uuid5(NAMESPACE, VERSION + ":content\n" + String.join("\n", lines))
-          .toString();
-      content.put(node, result);
-      return result;
+      stack.push(new Frame(node, outgoing.getOrDefault(node, Collections.emptyList()), null));
+      return null;
     }
 
     /** Final id: content plus context (the triples pointing to the node) plus scope. */
     private String id(BNode node) {
+      Deque<Frame> stack = new ArrayDeque<>();
+      String result = enterId(node, stack);
+      while (!stack.isEmpty()) {
+        Frame frame = stack.peek();
+        if (result != null) {
+          // The id of the blank node subject of the statement visited last.
+          frame.lines.add("_:" + result + " " + predicate(frame.statements.get(frame.next - 1)));
+          result = null;
+        }
+        if (frame.next < frame.statements.size()) {
+          Statement st = frame.statements.get(frame.next++);
+          if (st.getSubject() instanceof BNode) {
+            result = enterId((BNode) st.getSubject(), stack);
+          } else {
+            frame.lines.add(NTriplesUtil.toNTriplesString(st.getSubject()) + " " + predicate(st));
+          }
+        } else {
+          stack.pop();
+          visitingIds.remove(frame.node);
+          Collections.sort(frame.lines);
+          result = cyclic.containsKey(frame.node)
+              ? cyclic.get(frame.node)
+              : uuid5(NAMESPACE, VERSION + ":node\n" + scope + "\n" + frame.content + "\n"
+                  + String.join("\n", frame.lines)).toString();
+          ids.put(frame.node, result);
+        }
+      }
+      return result;
+    }
+
+    /**
+     * The id of a node if it is known, or its random id if it is being visited (it is in a
+     * cycle); otherwise null, after pushing a frame that computes it.
+     */
+    private String enterId(BNode node, Deque<Frame> stack) {
       String known = ids.get(node);
       if (known != null) {
         return known;
       }
       if (!visitingIds.add(node)) {
-        cyclic.add(node);
-        return "cycle";
+        return cyclic.computeIfAbsent(node, k -> UUID.randomUUID().toString());
       }
-      String nodeContent = content(node);
-      List<String> lines = new ArrayList<>();
-      for (Statement st : incoming.getOrDefault(node, Collections.emptyList())) {
-        Resource subject = st.getSubject();
-        String s = subject instanceof BNode
-            ? "_:" + id((BNode) subject)
-            : NTriplesUtil.toNTriplesString(subject);
-        lines.add(s + " " + NTriplesUtil.toNTriplesString(st.getPredicate()));
-      }
-      visitingIds.remove(node);
-      Collections.sort(lines);
-      String result = cyclic.contains(node)
-          ? UUID.randomUUID().toString()
-          : uuid5(NAMESPACE, VERSION + ":node\n" + scope + "\n" + nodeContent + "\n"
-              + String.join("\n", lines)).toString();
-      ids.put(node, result);
-      return result;
+      stack.push(new Frame(node, incoming.getOrDefault(node, Collections.emptyList()),
+          content(node)));
+      return null;
+    }
+  }
+
+  private static String predicate(Statement st) {
+    return NTriplesUtil.toNTriplesString(st.getPredicate());
+  }
+
+  /** A node being visited: the lines for its statements so far, and the next statement. */
+  private static final class Frame {
+    final BNode node;
+    final List<Statement> statements;
+    /** The node's content, for its id; null for its content. */
+    final String content;
+    final List<String> lines = new ArrayList<>();
+    int next;
+
+    Frame(BNode node, List<Statement> statements, String content) {
+      this.node = node;
+      this.statements = statements;
+      this.content = content;
     }
   }
 

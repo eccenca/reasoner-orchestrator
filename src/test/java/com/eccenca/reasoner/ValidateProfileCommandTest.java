@@ -99,6 +99,13 @@ class ValidateProfileCommandTest {
   }
 
   @Test
+  void localImportsOnly_isAccepted() throws Exception {
+    ValidateProfileCommand.run(new String[] {"--input", input(SIMPLE_TTL), "-p", "EL",
+        "--local-imports-only"});
+    assertEquals(List.of("EL"), stdoutLines());
+  }
+
+  @Test
   void singleProfile_notInProfile_printsNothing() throws Exception {
     ValidateProfileCommand.run(new String[] {"--input", input(NOT_EL_TTL), "--profile", "EL"});
     assertEquals(List.of(), stdoutLines());
@@ -175,6 +182,15 @@ class ValidateProfileCommandTest {
         "--catalog", catalog.toString()});
 
     assertEquals(List.of("Full", "DL", "EL", "QL", "RL"), stdoutLines());
+  }
+
+  @Test
+  void turtleInAnOwlFile_isCheckedLikeATurtleFile() throws Exception {
+    // .owl stands for RDF/XML; this one is read in the format OWLAPI detects.
+    Path in = Files.writeString(tmp.resolve("in.owl"),
+        SIMPLE_TTL.replace("<http://example.org/test> a owl:Ontology .", ""));
+    ValidateProfileCommand.run(new String[] {"--input", in.toString()});
+    assertEquals(List.of("Full"), stdoutLines());
   }
 
   @Test

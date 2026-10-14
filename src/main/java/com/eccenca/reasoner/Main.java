@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 
@@ -64,7 +65,7 @@ public class Main {
     }
 
     String[] rest = Arrays.copyOfRange(args, 1, args.length);
-    switch (first.toLowerCase()) {
+    switch (first.toLowerCase(Locale.ROOT)) {
       case "reason":
         ReasonCommand.run(rest);
         return 0;

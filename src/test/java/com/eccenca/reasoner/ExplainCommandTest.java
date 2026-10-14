@@ -256,6 +256,14 @@ class ExplainCommandTest {
     assertTrue(markdown.contains("DisjointWith") || markdown.contains("DisjointClasses"), markdown);
   }
 
+  // Before the input (here a file that doesn't exist) is loaded, which can take long.
+  @Test
+  void parse_unknownOrStructuralReasoner_isRejected() {
+    assertTrue(parseError("--reasoner", "nope").getMessage().startsWith("Unknown reasoner: nope"));
+    assertTrue(parseError("--reasoner", "structural").getMessage()
+        .startsWith("The structural reasoner cannot compute explanations"));
+  }
+
   @Test
   void run_structuralReasoner_isRejected() throws Exception {
     Path in = input();

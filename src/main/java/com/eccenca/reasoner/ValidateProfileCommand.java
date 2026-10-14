@@ -18,6 +18,8 @@ import java.util.List;
  *   --input / -i     Input ontology file. Required.
  *   --catalog        catalog-v001.xml-style catalog for resolving imports (optional). The
  *                    profile check covers the whole imports closure, so no "merge" is needed.
+ *   --local-imports-only  An import neither in the catalog nor a local file is an error,
+ *                    instead of being fetched from its IRI (e.g. from the web).
  *   --profile / -p   A single profile to check: Full | DL | EL | QL | RL (case-insensitive).
  *                    If omitted, every profile is checked.
  *
@@ -39,6 +41,7 @@ public final class ValidateProfileCommand {
   public static void run(String[] args) throws Exception {
     String inputPath = null;
     String catalogPath = null;
+    boolean localImportsOnly = false;
     String profile = null;
 
     for (int i = 0; i < args.length; i++) {
@@ -50,6 +53,10 @@ public final class ValidateProfileCommand {
           break;
         case "--catalog":
           catalogPath = Args.requireValue(args, ++i, arg);
+          break;
+        case "--local-imports-only":
+          localImportsOnly = Args.readBooleanFlag(args, i);
+          i = Args.maybeConsumeBooleanValue(args, i);
           break;
         case "--profile":
         case "-p":
@@ -65,7 +72,7 @@ public final class ValidateProfileCommand {
     }
 
     logger.info("Loading ontology from {}", inputPath);
-    OWLOntology ontology = IOHelper.loadOntology(inputPath, catalogPath);
+    OWLOntology ontology = IOHelper.loadOntology(inputPath, catalogPath, localImportsOnly);
 
     if (profile != null) {
       // Print the canonical spelling ("EL", not whatever case was typed) per the contract above.

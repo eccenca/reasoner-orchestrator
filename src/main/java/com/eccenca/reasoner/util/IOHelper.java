@@ -6,6 +6,7 @@ import org.semanticweb.owlapi.formats.*;
 import org.semanticweb.owlapi.io.FileDocumentSource;
 import org.semanticweb.owlapi.io.StreamDocumentSource;
 import org.semanticweb.owlapi.io.OWLOntologyDocumentSource;
+import org.semanticweb.owlapi.io.UnparsableOntologyException;
 import org.semanticweb.owlapi.util.OWLObjectDuplicator;
 
 import org.eclipse.rdf4j.rio.RDFFormat;
@@ -61,9 +62,12 @@ public class IOHelper {
      * imports closure. The cmem plugin builds its catalog exactly that way (from the graph
      * import tree), so nothing is loaded in vain there.
      *
-     * A missing input file or catalog file is an error.
+     * A missing input file or catalog file is an error, and so is an import that can't be loaded.
+     * An import that is neither in the catalog nor a local file is fetched from its IRI, e.g. from
+     * the web, unless {@code localImportsOnly} is set: then it is an error without any request.
      */
-    public static OWLOntology loadOntology(String ontologyPath, String catalogPath) throws IOException {
+    public static OWLOntology loadOntology(String ontologyPath, String catalogPath,
+            boolean localImportsOnly) throws IOException {
         File ontologyFile = new File(ontologyPath);
         if (!ontologyFile.isFile()) {
             throw new FileNotFoundException("Input file not found: " + ontologyFile.getAbsolutePath());
@@ -74,6 +78,11 @@ public class IOHelper {
         }
 
         OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        if (localImportsOnly) {
+            Set<OWLOntologyFactory> factories = new LinkedHashSet<>();
+            manager.getOntologyFactories().forEach(f -> factories.add(new LocalDocumentsOnly(f)));
+            manager.setOntologyFactories(factories);
+        }
         Map<String, String> unresolved = Collections.emptyMap();
 
         try {
@@ -110,20 +119,7 @@ public class IOHelper {
                 }
             }
 
-            String formatName = getFormatName(ontologyFile);
-            OWLDocumentFormat format = getFormat(formatName);
-
-            if (ontologyFile.getPath().endsWith(".gz")) {
-                try (FileInputStream fis = new FileInputStream(ontologyFile);
-                        GZIPInputStream gis = new GZIPInputStream(fis)) {
-                    OWLOntologyDocumentSource source =
-                            new StreamDocumentSource(gis, IRI.create(ontologyFile), format, null);
-                    return manager.loadOntologyFromOntologyDocument(source);
-                }
-            }
-
-            OWLOntologyDocumentSource source = new FileDocumentSource(ontologyFile, format);
-            return manager.loadOntologyFromOntologyDocument(source);
+            return loadDocument(manager, ontologyFile);
         } catch (OWLOntologyCreationException | UnloadableImportException e) {
             // UnloadableImportException is unchecked: an owl:imports that could not be loaded.
             String message = "Failed to load ontology: " + ontologyPath;
@@ -135,10 +131,65 @@ public class IOHelper {
     }
 
     /**
+     * As {@link #loadOntology(String, String, boolean)}, fetching imports that are neither in the
+     * catalog nor local files from their IRIs.
+     */
+    public static OWLOntology loadOntology(String ontologyPath, String catalogPath) throws IOException {
+        return loadOntology(ontologyPath, catalogPath, false);
+    }
+
+    /**
      * Load ontology from file only.
      */
     public static OWLOntology loadOntology(String ontologyPath) throws IOException {
         return loadOntology(ontologyPath, null);
+    }
+
+    /**
+     * An ontology factory that only loads local files: any other document, e.g. an import from the
+     * web that is not in the catalog, is an error, without a request. The input and the catalog's
+     * documents are files; so is an import the catalog maps to a file.
+     */
+    private static final class LocalDocumentsOnly implements OWLOntologyFactory {
+        private final OWLOntologyFactory factory;
+
+        LocalDocumentsOnly(OWLOntologyFactory factory) {
+            this.factory = factory;
+        }
+
+        @Override
+        public OWLOntology loadOWLOntology(OWLOntologyManager manager,
+                OWLOntologyDocumentSource documentSource, OWLOntologyCreationHandler handler,
+                OWLOntologyLoaderConfiguration configuration) throws OWLOntologyCreationException {
+            IRI document = documentSource.getDocumentIRI();
+            if (!"file".equals(document.getScheme())) {
+                throw new OWLOntologyCreationException("Not loaded: " + document
+                        + " is neither in the catalog nor a local file (--local-imports-only)");
+            }
+            return factory.loadOWLOntology(manager, documentSource, handler, configuration);
+        }
+
+        @Override
+        public OWLOntology createOWLOntology(OWLOntologyManager manager, OWLOntologyID ontologyID,
+                IRI documentIRI, OWLOntologyCreationHandler handler)
+                throws OWLOntologyCreationException {
+            return factory.createOWLOntology(manager, ontologyID, documentIRI, handler);
+        }
+
+        @Override
+        public boolean canCreateFromDocumentIRI(IRI documentIRI) {
+            return factory.canCreateFromDocumentIRI(documentIRI);
+        }
+
+        @Override
+        public boolean canAttemptLoading(OWLOntologyDocumentSource documentSource) {
+            return factory.canAttemptLoading(documentSource);
+        }
+
+        @Override
+        public void setLock(java.util.concurrent.locks.ReadWriteLock lock) {
+            factory.setLock(lock);
+        }
     }
 
     /**
@@ -201,10 +252,7 @@ public class IOHelper {
                     continue;
                 }
                 try {
-                    String formatName = getFormatName(file);
-                    OWLDocumentFormat format = getFormat(formatName);
-                    OWLOntologyDocumentSource source = new FileDocumentSource(file, format);
-                    OWLOntology loaded = manager.loadOntologyFromOntologyDocument(source);
+                    OWLOntology loaded = loadDocument(manager, file);
 
                     // An empty (or IRI-less) document loads as an anonymous ontology, so it is
                     // NOT registered under the catalog IRI. A later owl:imports of that IRI would
@@ -230,6 +278,55 @@ public class IOHelper {
             unresolved.put(iri, lastErrors.getOrDefault(iri, "unknown reason"));
         }
         return unresolved;
+    }
+
+    /**
+     * Load a document in the format of its extension, decompressing it if it ends with .gz.
+     *
+     * RDF/XML, the format of .owl, .xml and any extension that names no format, is only the
+     * likeliest one: Protégé also saves OWL/XML or functional syntax as .owl, for example. Such
+     * a document that RDF/XML can't read is loaded in the format OWLAPI detects. If no format
+     * can read it, the error is the one for RDF/XML, as OWLAPI's would list every parser's.
+     */
+    private static OWLOntology loadDocument(OWLOntologyManager manager, File file)
+            throws OWLOntologyCreationException, IOException {
+        OWLDocumentFormat format = getFormat(getFormatName(file));
+        if (format instanceof TurtleDocumentFormat) {
+            // OWLAPI's own Turtle parser drops the backslash of escapes such as \n in strings
+            // ("a\nb" becomes "anb"); RDF4J's, which OWLAPI also includes, reads them.
+            format = new RioTurtleDocumentFormat();
+        }
+        try {
+            return loadDocument(manager, file, format);
+        } catch (UnparsableOntologyException e) {
+            if (!(format instanceof RDFXMLDocumentFormat)) {
+                throw e;
+            }
+            OWLOntology ontology;
+            try {
+                ontology = loadDocument(manager, file, null);
+            } catch (UnparsableOntologyException notDetected) {
+                throw e;
+            }
+            logger.info("{} is not RDF/XML; read it as {}.", file.getName(),
+                    manager.getOntologyFormat(ontology).getKey());
+            return ontology;
+        }
+    }
+
+    /** Load a document in the given format, or in the one OWLAPI detects if it is null. */
+    private static OWLOntology loadDocument(OWLOntologyManager manager, File file,
+            OWLDocumentFormat format) throws OWLOntologyCreationException, IOException {
+        if (file.getName().toLowerCase(Locale.ROOT).endsWith(".gz")) {
+            try (FileInputStream fis = new FileInputStream(file);
+                    GZIPInputStream gis = new GZIPInputStream(fis)) {
+                OWLOntologyDocumentSource source =
+                        new StreamDocumentSource(gis, IRI.create(file), format, null);
+                return manager.loadOntologyFromOntologyDocument(source);
+            }
+        }
+        OWLOntologyDocumentSource source = new FileDocumentSource(file, format);
+        return manager.loadOntologyFromOntologyDocument(source);
     }
 
     private static String describeUnresolved(Map<String, String> unresolved) {
@@ -353,7 +450,7 @@ public class IOHelper {
             parent.mkdirs();
         }
         try (OutputStream file = new BufferedOutputStream(
-                outputFile.getName().toLowerCase().endsWith(".gz")
+                outputFile.getName().toLowerCase(Locale.ROOT).endsWith(".gz")
                         ? new GZIPOutputStream(new FileOutputStream(outputFile))
                         : new FileOutputStream(outputFile))) {
             if (skolemizer != null) {
@@ -546,7 +643,7 @@ public class IOHelper {
      * Get the format name from a file name.
      */
     private static String getFormatName(File file) {
-        String name = file.getName().toLowerCase();
+        String name = file.getName().toLowerCase(Locale.ROOT);
         if (name.endsWith(".gz")) {
             name = name.substring(0, name.lastIndexOf("."));
         }

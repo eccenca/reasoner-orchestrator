@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.io.UnparsableOntologyException;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLClassExpression;
@@ -26,6 +27,7 @@ import java.util.zip.GZIPOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -33,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Tests for {@link IOHelper} and {@link CatalogXmlIRIMapper}: catalog-driven import resolution,
  * gzip input and output, and the output format picked from the file extension. Everything runs on temp files; no test reaches the
- * network (every import used here is mapped by a catalog).
+ * network (every import used here is mapped by a catalog, or refused by localImportsOnly).
  */
 class IOHelperTest {
 
@@ -123,6 +125,46 @@ class IOHelperTest {
     OWLOntology onto = IOHelper.loadOntology(tmp.resolve("top.nt").toString(), catalog.toString());
 
     assertTrue(declaresClassInClosure(onto, "FromA"));
+  }
+
+  // --- local imports only ------------------------------------------------------------------
+
+  /** The messages of the exception and its causes, one per line. */
+  private static String messages(Throwable t) {
+    StringBuilder sb = new StringBuilder();
+    for (Throwable c = t; c != null; c = c.getCause()) {
+      sb.append(c).append('\n');
+    }
+    return sb.toString();
+  }
+
+  @Test
+  void localImportsOnly_importsFromTheCatalogLoad() throws Exception {
+    Files.writeString(tmp.resolve("top.nt"),
+        ntOntology("http://example.org/top", "http://example.org/a", "Top"));
+    Files.writeString(tmp.resolve("a.nt"), ntOntology("http://example.org/a", null, "FromA"));
+    Path catalog = tmp.resolve("catalog-v001.xml");
+    Files.writeString(catalog, catalog("http://example.org/a", "a.nt"));
+
+    OWLOntology onto =
+        IOHelper.loadOntology(tmp.resolve("top.nt").toString(), catalog.toString(), true);
+
+    assertTrue(declaresClassInClosure(onto, "FromA"));
+  }
+
+  @Test
+  void localImportsOnly_importNotInTheCatalog_isAnErrorWithoutARequest() throws Exception {
+    // 127.0.0.1:1 refuses connections: a request would fail with a ConnectException instead.
+    Files.writeString(tmp.resolve("top.nt"),
+        ntOntology("http://example.org/top", "http://127.0.0.1:1/remote.owl", "Top"));
+
+    IOException e = assertThrows(IOException.class,
+        () -> IOHelper.loadOntology(tmp.resolve("top.nt").toString(), null, true));
+
+    String messages = messages(e);
+    assertTrue(messages.contains("http://127.0.0.1:1/remote.owl is neither in the catalog nor a "
+        + "local file (--local-imports-only)"), messages);
+    assertFalse(messages.contains("ConnectException"), messages);
   }
 
   @Test
@@ -257,6 +299,83 @@ class IOHelperTest {
     OWLOntology reloaded = IOHelper.loadOntology(out.toString());
     OWLDataFactory df = reloaded.getOWLOntologyManager().getOWLDataFactory();
     assertTrue(reloaded.containsAxiom(df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B"))));
+  }
+
+  // --- input format -------------------------------------------------------------------------
+
+  @ParameterizedTest
+  @CsvSource({
+      "saved.owx, in.owl",
+      "saved.ofn, in.owl",
+      "saved.omn, in.owl",
+      "saved.ttl, in.owl",
+      "saved.nt,  in.owl",
+      "saved.ofn, in.unknown",
+      "saved.owx, in.owl.gz",
+  })
+  void inputThatIsNotRdfXml_isReadInItsFormat(String saved, String input) throws Exception {
+    // .owl and extensions that name no format stand for RDF/XML, but Protégé, for example, also
+    // saves OWL/XML or functional syntax as .owl.
+    Path savedFile = tmp.resolve(saved);
+    IOHelper.saveOntology(sampleOntology(), savedFile.toString());
+    Path in = tmp.resolve(input);
+    try (OutputStream out = input.endsWith(".gz")
+        ? new GZIPOutputStream(Files.newOutputStream(in))
+        : Files.newOutputStream(in)) {
+      out.write(Files.readAllBytes(savedFile));
+    }
+
+    OWLOntology loaded = IOHelper.loadOntology(in.toString());
+
+    OWLDataFactory df = loaded.getOWLOntologyManager().getOWLDataFactory();
+    assertTrue(loaded.containsAxiom(df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B"))));
+  }
+
+  @Test
+  void turtleInput_readsTheEscapesInStrings() throws Exception {
+    // OWLAPI's own Turtle parser read e.g. "a\nb" as "anb".
+    Path in = Files.writeString(tmp.resolve("in.ttl"), String.join("\n",
+        "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .",
+        "<" + NS + "A> a <" + OWL + "Class> ;",
+        "  rdfs:comment \"a\\nb\\tc\\rd\\\\e\\\"f\\u00e9\\U0001F600\" , \"\"\"g\\nh\"\"\" .",
+        ""));
+
+    OWLOntology onto = IOHelper.loadOntology(in.toString());
+
+    OWLDataFactory df = onto.getOWLOntologyManager().getOWLDataFactory();
+    for (String comment : List.of("a\nb\tc\rd\\e\"fé😀", "g\nh")) {
+      assertTrue(onto.containsAxiom(df.getOWLAnnotationAssertionAxiom(cls(df, "A").getIRI(),
+          df.getOWLAnnotation(df.getRDFSComment(), df.getOWLLiteral(comment)))),
+          onto.axioms().toList().toString());
+    }
+  }
+
+  @Test
+  void brokenRdfXml_reportsOnlyTheRdfXmlError() throws Exception {
+    // Not the errors of every format tried, which would bury it.
+    Path in = tmp.resolve("in.owl");
+    IOHelper.saveOntology(sampleOntology(), in.toString());
+    String rdfXml = Files.readString(in);
+    Files.writeString(in, rdfXml.substring(0, rdfXml.indexOf("</rdf:RDF>")));
+
+    IOException e = assertThrows(IOException.class, () -> IOHelper.loadOntology(in.toString()));
+
+    UnparsableOntologyException cause =
+        assertInstanceOf(UnparsableOntologyException.class, e.getCause());
+    assertEquals(1, cause.getExceptions().size(), cause.getMessage());
+  }
+
+  @Test
+  void extensionNamingAFormat_isNotSecondGuessed() throws Exception {
+    Path saved = tmp.resolve("saved.ofn");
+    IOHelper.saveOntology(sampleOntology(), saved.toString());
+    Path in = Files.copy(saved, tmp.resolve("in.ttl"));
+
+    IOException e = assertThrows(IOException.class, () -> IOHelper.loadOntology(in.toString()));
+
+    UnparsableOntologyException cause =
+        assertInstanceOf(UnparsableOntologyException.class, e.getCause());
+    assertEquals(1, cause.getExceptions().size(), cause.getMessage());
   }
 
   // --- output format by extension -----------------------------------------------------------

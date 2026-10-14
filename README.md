@@ -44,9 +44,12 @@ java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options]
 
 ### Options
 
-- `--input <file>` or `-i <file>`: Input ontology file. **Required.**
+- `--input <file>` or `-i <file>`: Input ontology file. **Required.** The format follows the
+  extension, as for `--output`. Where that is RDF/XML (`.owl`, `.xml` and extensions naming no
+  format), a file in another format is read in that format, e.g. OWL/XML, which Protégé can also
+  save as `.owl`. A trailing `.gz` is decompressed.
 - `--reasoner <name>` or `-r <name>`: Reasoner to use - see [Available Reasoners](#available-reasoners) below. Default: `elk`.
-- `--axiom-generators <list>` or `-A <list>`: Space-separated list of axiom generators, as one quoted argument (`-A "subclass equivalentclass"`) or as separate arguments (`-A subclass equivalentclass`). Default: `subclass`. The generators (case-insensitive): `subclass`, `equivalentclass`, `disjointclasses`; `datapropertycharacteristic`, `equivalentdataproperties`, `subdataproperty`, `datapropertydomain`; `classassertion`, `propertyassertion`, `sameindividual`; `equivalentobjectproperty`, `inverseobjectproperties`, `objectpropertycharacteristic`, `subobjectproperty`, `objectpropertydomain`, `objectpropertyrange`. `sameindividual` (`owl:sameAs`, e.g. through inverse functional properties or keys) and `datapropertydomain` are not in OWLAPI or ROBOT; both need `hermit` or `jfact`. Note that ELK cannot infer property values: with `elk`, `propertyassertion` produces nothing (OWLAPI only logs a warning).
+- `--axiom-generators <list>` or `-A <list>`: Space-separated list of axiom generators, as one quoted argument (`-A "subclass equivalentclass"`) or as separate arguments (`-A subclass equivalentclass`). Default: `subclass`. The generators (case-insensitive): `subclass`, `equivalentclass`, `disjointclasses`; `datapropertycharacteristic`, `equivalentdataproperties`, `subdataproperty`, `datapropertydomain`; `classassertion`, `propertyassertion`, `sameindividual`; `equivalentobjectproperty`, `inverseobjectproperties`, `objectpropertycharacteristic`, `subobjectproperty`, `objectpropertydomain`, `objectpropertyrange`. `sameindividual` (`owl:sameAs`, e.g. through inverse functional properties or keys) and `datapropertydomain` are not in OWLAPI or ROBOT; both need `hermit` or `jfact`. A generator the reasoner doesn't support is skipped with a warning in the log: with `elk` and `elk_emr`, these are `disjointclasses`, `propertyassertion`, `inverseobjectproperties`, `objectpropertydomain` and `objectpropertyrange`. Any other error of the reasoner while generating axioms ends the run with an error (exit code 1), since the result would be incomplete.
 - `--include-indirect true/false`: Include indirect axioms: all superclasses, types and
   super-properties instead of only the direct ones. Applies to `SubClass`, `ClassAssertion`,
   `SubObjectProperty` and `SubDataProperty`; the other generators are not affected. Default: `false`.
@@ -54,7 +57,8 @@ java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options]
 - `--exclude-owl-thing true/false`: Drop inferred axioms referencing `owl:Thing`. Default: `true`.
 - `--exclude-tautologies <mode>`: `false` | `true` | `structural` | `all` (`all` is a synonym for `true`). Default: `false`.
 - `--exclude-external-entities true/false`: Drop inferred axioms that reference entities appearing neither in the input ontology nor in anything it imports. Entities from imported ontologies count as internal and are kept. Default: `false`.
-- `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports. Each entry maps one ontology IRI exactly; relative paths are resolved against the catalog's directory. Every entry is loaded up front, so list only the input's imports closure (as the cmem plugin does); unused entries cost load time and memory.
+- `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports. Each entry maps one ontology IRI exactly; relative paths are resolved against the catalog's directory. Every entry is loaded up front, so list only the input's imports closure (as the cmem plugin does); unused entries cost load time and memory. An import that is neither in the catalog nor a local file is fetched from its IRI, e.g. from the web; an import that can't be loaded is an error.
+- `--local-imports-only`: An import that is neither in the catalog nor a local file is an error, without any request. Use it where the input must not make the reasoner fetch arbitrary IRIs, e.g. on a server.
 - `--output <file>` or `-o <file>`: Output ontology file. **Required.** The format follows the extension (`.nt`, `.ttl`, `.owl`/`.xml`, `.ofn`, `.omn`, `.owx`, `.obo`; anything else is RDF/XML). A trailing `.gz` (e.g. `result.nt.gz`) gzip-compresses the output.
 - `--reduce`: Run a transitive reduction pass after reasoning, removing the output's `SubClassOf`
   axioms of named classes that are redundant in the class hierarchy of the input and the output
@@ -69,6 +73,7 @@ java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options]
   true) or with an explicit value (`--reduce true` / `--reduce false`).
 - `--reduce-reasoner <name>`: Use a different reasoner for the `--reduce` step than the one
   used for reasoning. If omitted, `--reduce` reuses whatever `--reasoner` you specified.
+  Requires `--reduce`.
 - `--skolemize`: Replace the blank nodes of the output with IRIs, so no information is lost for
   consumers that can't keep blank nodes. See [Replacing blank nodes](#replacing-blank-nodes).
 - `--skolem-base <iri>`: Prefix of those IRIs. Default: `urn:uuid:`. Requires `--skolemize`.
@@ -81,7 +86,9 @@ Computes justifications (minimal sets of axioms responsible for an entailment) a
 to a Markdown file, using the OWL Explanation library. As in ROBOT, each justification is shown as a tree: an axiom
 is indented under the axiom it builds on (`A SubClassOf B`, then `B SubClassOf C` one level
 deeper); axioms without a single subject, such as disjointness, and all axioms of an
-inconsistency are listed at the top level.
+inconsistency are listed at the top level. Each entity is a link to its IRI, named by its
+`rdfs:label` or else its IRI fragment. Labels and literals show as they are: characters that
+Markdown would interpret are escaped, and line breaks become spaces, so each axiom is one line.
 
 ```
 java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <mode>] [--axiom <expr>] [--max <n>] --explanation <file.md>
@@ -89,7 +96,7 @@ java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <m
 
 ### Options
 
-- `--input <file>` or `-i <file>`: Input ontology file. **Required.**
+- `--input <file>` or `-i <file>`: Input ontology file, in a format as for `reason`. **Required.**
 - `--reasoner <name>` or `-r <name>`: Reasoner to use. Default: `hermit`. Explanation needs a
   reasoner that can decide arbitrary entailments; ELK is incomplete for this, so `hermit` (or
   `jfact`) is recommended. `structural` is rejected, since it does no real reasoning. An axiom
@@ -104,8 +111,10 @@ java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <m
 - `--axiom <expr>` or `-a <expr>`: The axiom to explain, in **Manchester syntax** (e.g.
   `"Cat SubClassOf: Animal"`). **Required for `-M entailment`**, ignored otherwise. Entity names
   are resolved against the ontology and its imports (by `rdfs:label` or IRI fragment); full IRIs in `<...>` also work.
+  A name with spaces goes in single quotes, as usual in Manchester syntax: `"'Vegetarian Pizza' SubClassOf: Pizza"`.
 - `--max <n>` or `-m <n>`: Maximum number of explanations to compute per entailment. Default: `1`.
 - `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports.
+- `--local-imports-only`: As for `reason`.
 - `--explanation <file.md>` or `-e <file.md>`: Output Markdown file. **Required.**
 - `--output <file>` or `-o <file>`: Optional. Also save the union of justification axioms
   behind every explanation found - i.e. exactly what's summarized in the Markdown's "Axiom
@@ -166,8 +175,9 @@ java -jar eccenca-reasoner.jar validate-profile --input <file> [--catalog <file>
 
 ### Options
 
-- `--input <file>` or `-i <file>`: Input ontology file. **Required.**
+- `--input <file>` or `-i <file>`: Input ontology file, in a format as for `reason`. **Required.**
 - `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports (optional).
+- `--local-imports-only`: As for `reason`.
 - `--profile <name>` or `-p <name>`: A single profile to check: `Full` | `DL` | `EL` | `QL` | `RL`
   (case-insensitive; printed in this canonical spelling). If omitted, every profile is checked.
 
@@ -198,6 +208,9 @@ inverse properties or disjointness of three or more classes are written to RDF w
   outgoing triples (nested blank nodes included), the triples pointing to it, and the
   `--skolem-scope`. The same output therefore always gets the same IRIs, which keeps re-runs and
   diffs stable. Two blank nodes only get the same IRI if they would produce identical triples.
+- Blank nodes in a reference cycle, e.g. anonymous individuals that refer to each other, have no
+  such content (OWLAPI writes class expressions without cycles). Their IRIs, and those of the
+  blank nodes connected to them, are random and differ between runs; a warning is logged.
 - The UUID namespace is `uuid5(NAMESPACE_URL, "https://vocab.eccenca.com/reasoner/skolem")` =
   `b4971758-d8b5-5cae-b898-55e5df380a78`.
 - For IRIs that consumers can recognize as replaced blank nodes, use RDF 1.1's well-known path
@@ -215,9 +228,11 @@ inverse properties or disjointness of three or more classes are written to RDF w
 
 - `hermit`: HermiT, complete for OWL 2 DL. In the W3C OWL 2 conformance tests it gave no wrong
   answer; on two deliberately hard tests it did not finish within 10 minutes. Neither `reason`
-  nor `explain` has a time limit. HermiT 1.4.5.519 itself crashes on an ontology stating that
-  `owl:Thing` is empty (`owl:Thing SubClassOf owl:Nothing`); eccenca-reasoner reports it as
-  inconsistent instead.
+  nor `explain` has a time limit. HermiT 1.4.5.519 itself crashes on a union whose operands all
+  simplify to `owl:Nothing`, as in an ontology stating that `owl:Thing` is empty
+  (`owl:Thing SubClassOf owl:Nothing`): eccenca-reasoner reports that ontology as inconsistent
+  instead. Any other such union, e.g. `p some (owl:Nothing or (q some owl:Nothing))`, ends the run
+  with an error naming the cause; replace it with `owl:Nothing`, or use `jfact`.
 - `elk`: ELK, complete for classification and instance checking in OWL 2 EL. It ignores axioms
   it doesn't support, and the log (stderr) lists them by kind ("Potential incompleteness due to
   occurrences of HasKey"): everything outside OWL 2 EL, and within it keys
@@ -292,6 +307,10 @@ from, e.g. `eccenca-reasoner 0.0.1 (commit 7907505…)`. To see the version Mave
 GitLab CI fetches all tags and passes the branch or tag being built to the extension (see
 `.gitlab-ci.yml`), since its checkout is a detached HEAD. In IntelliJ, the extension can be
 disabled for the Maven import with `-Dversioning.disable=true`.
+
+Eclipse-based IDEs, including VS Code's Java extension, build into `target-ide/` instead of
+`target/` (profile `ide` in `pom.xml`): their compiler also writes classes for code that doesn't
+compile, which Maven would take as up to date.
 
 ## Software bill of materials
 

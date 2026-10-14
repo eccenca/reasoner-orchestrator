@@ -4,23 +4,33 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.semanticweb.elk.owlapi.ElkReasonerFactory;
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.AxiomType;
 import org.semanticweb.owlapi.model.IRI;
 import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLDataFactory;
+import org.semanticweb.owlapi.model.OWLNamedIndividual;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.model.OWLSubClassOfAxiom;
+import org.semanticweb.owlapi.reasoner.OWLReasoner;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
+import org.semanticweb.owlapi.reasoner.structural.StructuralReasonerFactory;
 import org.slf4j.LoggerFactory;
 
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -404,6 +414,53 @@ class ReasonOperationTest {
         "an unsatisfiable class must not be listed under every other class");
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"false", "true"})
+  void unsatisfiableClass_owlNothingIsNotStatedToBeItsOwnSubclass(String includeIndirect)
+      throws Exception {
+    // OWLAPI's direct generator states C ⊑ owl:Nothing for every unsatisfiable class C, and
+    // stated owl:Nothing ⊑ owl:Nothing too.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = cls(df, "A");
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, cls(df, "B")));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, df.getOWLNothing()));
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(
+        input, REASONER_FACTORY, optionsWith("include-indirect", includeIndirect));
+
+    assertFalse(output.containsAxiom(
+        df.getOWLSubClassOfAxiom(df.getOWLNothing(), df.getOWLNothing())),
+        output.axioms().toList().toString());
+  }
+
+  @Test
+  void reasoner_isDisposedWhenReasoningFails() throws Exception {
+    OWLOntology input =
+        OWLManager.createOWLOntologyManager().createOntology(IRI.create(NS + "onto"));
+    boolean[] disposed = {false};
+    OWLReasoner failing = (OWLReasoner) Proxy.newProxyInstance(
+        OWLReasoner.class.getClassLoader(), new Class<?>[] {OWLReasoner.class},
+        (proxy, method, args) -> {
+          if (method.getName().equals("dispose")) {
+            disposed[0] = true;
+            return null;
+          }
+          throw new IllegalStateException("reasoning failed");
+        });
+    OWLReasonerFactory factory = new StructuralReasonerFactory() {
+      @Override
+      public OWLReasoner createReasoner(OWLOntology ontology) {
+        return failing;
+      }
+    };
+
+    assertThrows(IllegalStateException.class, () -> ReasonOperation.reasonCreateNewOntology(
+        input, factory, ReasonOperation.getDefaultOptions()));
+    assertTrue(disposed[0]);
+  }
+
   // --- performance: collecting the inferred axioms must stay linear -------------------------
 
   /**
@@ -465,6 +522,73 @@ class ReasonOperationTest {
     }
     assertFalse(LoggerFactory.getLogger("org.semanticweb.elk.reasoner").isInfoEnabled(),
         "the rest of ELK stays at WARN");
+  }
+
+  // --- errors of the reasoner in an axiom generator ------------------------------------------
+
+  /** ELK, except that getObjectPropertyValues throws the given exception. */
+  private static OWLReasonerFactory failingPropertyValues(RuntimeException error) {
+    InvocationHandler reasonerFactory = (proxy, method, args) -> {
+      Object result = invoke(REASONER_FACTORY, method, args);
+      if (!(result instanceof OWLReasoner)) {
+        return result;
+      }
+      OWLReasoner reasoner = (OWLReasoner) result;
+      return Proxy.newProxyInstance(OWLReasoner.class.getClassLoader(),
+          new Class<?>[] {OWLReasoner.class}, (p, m, a) -> {
+            if (m.getName().equals("getObjectPropertyValues")) {
+              throw error;
+            }
+            return invoke(reasoner, m, a);
+          });
+    };
+    return (OWLReasonerFactory) Proxy.newProxyInstance(OWLReasonerFactory.class.getClassLoader(),
+        new Class<?>[] {OWLReasonerFactory.class}, reasonerFactory);
+  }
+
+  private static Object invoke(Object target, Method method, Object[] args) throws Throwable {
+    try {
+      return method.invoke(target, args);
+    } catch (InvocationTargetException e) {
+      throw e.getCause();
+    }
+  }
+
+  /** x of type A with A ⊑ B, and a property assertion x p y. */
+  private static OWLOntology individualsWithPropertyAssertion() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+    OWLNamedIndividual x = df.getOWLNamedIndividual(IRI.create(NS + "x"));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B")));
+    manager.addAxiom(input, df.getOWLClassAssertionAxiom(cls(df, "A"), x));
+    manager.addAxiom(input, df.getOWLObjectPropertyAssertionAxiom(
+        df.getOWLObjectProperty(IRI.create(NS + "p")), x,
+        df.getOWLNamedIndividual(IRI.create(NS + "y"))));
+    return input;
+  }
+
+  @Test
+  void errorOfTheReasonerInAGenerator_failsTheRun() throws Exception {
+    OWLOntology input = individualsWithPropertyAssertion();
+    IllegalStateException e = assertThrows(IllegalStateException.class,
+        () -> ReasonOperation.reasonCreateNewOntology(input,
+            failingPropertyValues(new IllegalStateException("broken")),
+            optionsWith("axiom-generators", "ClassAssertion PropertyAssertion")));
+    assertTrue(e.getMessage().contains("Property assertions"), e.getMessage());
+    assertTrue(e.getMessage().contains("broken"), e.getMessage());
+  }
+
+  @Test
+  void generatorTheReasonerDoesNotSupport_isSkipped() throws Exception {
+    OWLOntology input = individualsWithPropertyAssertion();
+    // B(x) is an indirect type of x
+    Map<String, String> options = optionsWith("axiom-generators", "ClassAssertion PropertyAssertion");
+    options.put("include-indirect", "true");
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(input,
+        failingPropertyValues(new UnsupportedOperationException()), options);
+    assertEquals(1, output.getAxiomCount(AxiomType.CLASS_ASSERTION), output.toString());
+    assertEquals(0, output.getAxiomCount(AxiomType.OBJECT_PROPERTY_ASSERTION), output.toString());
   }
 }
 

@@ -32,6 +32,8 @@ import java.nio.file.Files;
  *   --axiom / -a        Manchester-syntax axiom to explain. Required for -M entailment.
  *   --max / -m          Maximum number of explanations per entailment. Default: 1.
  *   --catalog           catalog-v001.xml-style catalog for resolving imports (optional).
+ *   --local-imports-only  An import neither in the catalog nor a local file is an error,
+ *                       instead of being fetched from its IRI (e.g. from the web).
  *   --explanation / -e  Output Markdown file. Required.
  *   --output / -o       Optional: also save the union of justification axioms behind every
  *                       explanation found (i.e. exactly what's summarized in the Markdown's
@@ -59,6 +61,7 @@ public final class ExplainCommand {
     String axiom;
     int max = 1;
     String catalogPath;
+    boolean localImportsOnly = false;
     String explanationPath;
     String outputPath;
     String format = "nt";
@@ -102,6 +105,10 @@ public final class ExplainCommand {
           break;
         case "--catalog":
           o.catalogPath = Args.requireValue(args, ++i, arg);
+          break;
+        case "--local-imports-only":
+          o.localImportsOnly = Args.readBooleanFlag(args, i);
+          i = Args.maybeConsumeBooleanValue(args, i);
           break;
         case "--explanation":
         case "-e":
@@ -150,12 +157,14 @@ public final class ExplainCommand {
     } else if (o.skolemBase != null || o.skolemScope != null) {
       throw new IllegalArgumentException("--skolem-base and --skolem-scope require --skolemize");
     }
+    // Checked now, not only after loading the ontology, which can take long.
+    ExplainOperation.checkReasoner(ReasonerFactoryHelper.getReasonerFactory(o.reasonerName));
     return o;
   }
 
   static void run(Options o) throws Exception {
     logger.info("Loading ontology from {}", o.inputPath);
-    OWLOntology inputOntology = IOHelper.loadOntology(o.inputPath, o.catalogPath);
+    OWLOntology inputOntology = IOHelper.loadOntology(o.inputPath, o.catalogPath, o.localImportsOnly);
 
     OWLReasonerFactory reasonerFactory = ReasonerFactoryHelper.getReasonerFactory(o.reasonerName);
 
