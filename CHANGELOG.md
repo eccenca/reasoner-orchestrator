@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Changed
 
+- `reason --reduce` uses the class hierarchy the reasoning step computed, if the reduce step uses the same reasoner (`elk`, `hermit` or `jfact`) and there are no anonymous superclasses to reduce. It used to classify the input a second time: HermiT on wine and food takes 30–45% less time (food: 6.9 s → 3.8 s), ELK on the Gene Ontology 15%.
 - `reason`: an error of the reasoner while generating axioms ends the run with an error (exit code 1). It used to be logged as a warning, and the output, written as if successful, lacked the axioms of that generator. Only a generator the reasoner doesn't support (e.g. `propertyassertion` with ELK) is still skipped with a warning.
 - `task tool:trivy` and the GitLab CI install Trivy and Task from their release archives, checked against the release's checksums, whose own checksum is pinned. They used to run install scripts from the web, Trivy's from its `main` branch.
 - The jar no longer contains the six jars that HermiT's OSGi bundle embeds (about 1 MB): Java never loads classes from a jar inside a jar, and the same libraries are in it unpacked.
