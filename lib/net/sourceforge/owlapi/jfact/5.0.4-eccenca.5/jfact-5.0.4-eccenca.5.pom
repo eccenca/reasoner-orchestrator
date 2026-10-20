@@ -14,7 +14,7 @@
 	<groupId>net.sourceforge.owlapi</groupId>
 	<artifactId>jfact</artifactId>
 	<packaging>bundle</packaging>
-	<version>5.0.4-eccenca.4</version>
+	<version>5.0.4-eccenca.5</version>
 	<name>JFact</name>
 	<description>JFact is an OWL DL reasoner, based on FaCT++</description>
 	<url>http://jfact.sourceforge.net</url>

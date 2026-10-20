@@ -256,7 +256,8 @@ inverse properties or disjointness of three or more classes are written to RDF w
   datatype reasoning (e.g. with `owl:rational`) give no inferences or inconsistencies (12 of the
   263 OWL 2 conformance tests for JFact fail this way). It takes `rdf:XMLLiteral` values that differ
   only in formatting for different values, which can make a consistent ontology inconsistent, e.g.
-  with a functional data property. Prefer `hermit` unless JFact is needed.
+  with a functional data property. Prefer `hermit` unless JFact is needed, e.g. for individuals
+  linked by properties, where `hermit` becomes very slow (see below).
 - `structural`: OWLAPI's built-in structural reasoner (lightweight, no real inference)
 
 ### Large ontologies and datasets
@@ -267,19 +268,20 @@ N-Triples, 1.8 million inferred class assertions, `--include-indirect` and `--re
 
 | Reasoner | Time | Peak heap |
 |---|---|---|
-| `elk` | 30 s | 1.7 GB |
-| `hermit` | 46 s | 2.4 GB |
-| `jfact` | did not finish in 5 minutes | |
+| `elk` | 28 s | 1.8 GB |
+| `hermit` | 38 s | 2.3 GB |
+| `jfact` | 3.7 minutes | 2.6 GB |
 
 - How `hermit` and `jfact` scale depends on the ontology. With individuals that only have types,
-  spread over the 512 lowest classes of a tree of 1,023 classes, `hermit` grows linearly (5,000
-  individuals: 36 s, 40,000: 4.5 minutes) and `jfact` quadratically (5,000: 4 s, 20,000: 1 minute,
-  40,000: 4 minutes). In the chain above, where all individuals have the same type, `hermit` is
-  much faster. When the individuals are linked by properties in an ontology with existential
-  restrictions, both grow much faster. With the pizza ontology and pizzas linked to their
-  toppings, `hermit`'s consistency check alone takes 2 s for 100 pizzas, 14 s for 200, 45 s for 400
-  and more than 5 minutes for 800, and it did not finish 1,000 pizzas in 14 hours. `jfact` does not
-  finish 20,000 pizzas in 30 minutes, where `elk` takes 9 s. Use `elk` for large instance data.
+  spread over the 512 lowest classes of a tree of 1,023 classes, both grow linearly, `jfact` much
+  more slowly (5,000 individuals: 2 s, 40,000: 9 s) than `hermit` (36 s and 4.5 minutes). In the
+  chain above, where all individuals have the same type, `hermit` is much faster. When the
+  individuals are linked by properties in an ontology with existential restrictions, `hermit`
+  grows much faster: with the pizza ontology and pizzas linked to their toppings, its consistency
+  check alone takes 2 s for 100 pizzas, 14 s for 200, 45 s for 400 and more than 5 minutes for 800,
+  and it did not finish 1,000 pizzas in 14 hours. `jfact` takes 2 s for 800 pizzas, 5 s for 4,000
+  and 51 s for 20,000, where `elk` takes 9 s. Use `elk` for large instance data if the ontology is
+  within OWL 2 EL, otherwise `jfact`.
 - `elk_emr` creates a helper class for every class and every object property used in class or
   property axioms, so its memory grows with classes × properties: about 0.7 GB for 5,000 classes
   and 40 properties, where `elk` needs 30 MB.

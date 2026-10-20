@@ -26,7 +26,7 @@
     <elk.version>0.6.0</elk.version>
     <hermit.version>1.4.5.519</hermit.version>
     <!-- A fork of JFact with fixes, from the lib repository (see <repositories>) -->
-    <jfact.version>5.0.4-eccenca.4</jfact.version>
+    <jfact.version>5.0.4-eccenca.5</jfact.version>
     <owlexplanation.version>5.0.1</owlexplanation.version>
     <slf4j.version>2.0.20</slf4j.version>
     <logback.version>1.6.5</logback.version>
