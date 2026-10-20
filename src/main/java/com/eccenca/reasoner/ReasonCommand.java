@@ -54,6 +54,9 @@ public final class ReasonCommand {
   private static final Set<String> TAUTOLOGY_MODES = Set.of("false", "true", "all", "structural");
 
   /** The parsed command line, with every option's default filled in. */
+  /** Reasoners whose inferences don't change the class hierarchy they computed. */
+  private static final Set<String> REUSABLE_FOR_REDUCE = Set.of("elk", "hermit", "jfact");
+
   static final class Options {
     String inputPath;
     String reasonerName = "elk";
@@ -212,13 +215,24 @@ public final class ReasonCommand {
     options.put("exclude-external-entities", Boolean.toString(o.excludeExternalEntities));
 
     logger.info("Reasoning with reasoner: {}", o.reasonerName);
-    OWLOntology outputOntology =
-        ReasonOperation.reasonCreateNewOntology(inputOntology, reasonerFactory, options);
+    String reduceReasoner = o.effectiveReduceReasonerName();
+    OWLReasonerFactory reduceFactory =
+        o.reduce ? ReasonerFactoryHelper.getReasonerFactory(reduceReasoner) : null;
+    // The reduce step can use the class hierarchy the reasoning step computed, if it uses the
+    // same reasoner and that reasoner's inferences don't change its hierarchy. They change the
+    // structural reasoner's, which only follows stated axioms; elk_emr's outputs have anonymous
+    // superclasses, which need a reasoner of their own anyway.
+    boolean reuse = o.reduce && reduceReasoner.equalsIgnoreCase(o.reasonerName)
+        && REUSABLE_FOR_REDUCE.contains(o.reasonerName.toLowerCase(Locale.ROOT));
+    OWLOntology outputOntology = ReasonOperation.reasonCreateNewOntology(
+        inputOntology, reasonerFactory, options, !reuse ? null : (output, classified) -> {
+          logger.info("Reducing with reasoner: {} (its class hierarchy from reasoning)",
+              reduceReasoner);
+          ReduceOperation.reduce(output, inputOntology, reduceFactory, classified);
+        });
 
-    if (o.reduce) {
-      String reduceReasoner = o.effectiveReduceReasonerName();
+    if (o.reduce && !reuse) {
       logger.info("Reducing with reasoner: {}", reduceReasoner);
-      OWLReasonerFactory reduceFactory = ReasonerFactoryHelper.getReasonerFactory(reduceReasoner);
       ReduceOperation.reduce(outputOntology, inputOntology, reduceFactory);
     }
 

@@ -62,6 +62,21 @@ public final class ReduceOperation {
    */
   public static void reduce(OWLOntology ontology, OWLOntology input,
       OWLReasonerFactory reasonerFactory) {
+    reduce(ontology, input, reasonerFactory, null);
+  }
+
+  /**
+   * As {@link #reduce(OWLOntology, OWLOntology, OWLReasonerFactory)}, but takes the class
+   * hierarchy from {@code classified}, a reasoner that has classified the input, unless there are
+   * anonymous superclasses to reduce. The ontology's class axioms must be inferences of that
+   * reasoner from the input: then they don't change its class hierarchy, and classifying the input
+   * again is spared. Anonymous superclasses need named stand-ins, so a new reasoner is still
+   * created for them. {@code classified} is not disposed.
+   *
+   * @param classified a reasoner that has classified the input, or null
+   */
+  public static void reduce(OWLOntology ontology, OWLOntology input,
+      OWLReasonerFactory reasonerFactory, OWLReasoner classified) {
     // The candidates: asserted SubClassOf axioms of named classes. GCIs (anonymous subclasses)
     // and owl:Thing superclasses are left alone.
     Map<OWLClass, List<OWLSubClassOfAxiom>> candidates = new HashMap<>();
@@ -103,8 +118,9 @@ public final class ReduceOperation {
         .map(e -> df.getOWLEquivalentClassesAxiom(e.getValue(), e.getKey()))
         .collect(Collectors.toSet());
 
-    OWLReasoner reasoner =
-        reasonerFactory.createReasoner(hierarchyOntology(ontology, input, definitions));
+    boolean reuse = classified != null && standIns.isEmpty();
+    OWLReasoner reasoner = reuse ? classified
+        : reasonerFactory.createReasoner(hierarchyOntology(ontology, input, definitions));
     Predicate<OWLClass> realClass = cls -> !standInClasses.contains(cls);
 
     // The superclasses asserted for each candidate class, in the ontology or the input: only
@@ -125,7 +141,9 @@ public final class ReduceOperation {
           }
         });
     try {
-      reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+      if (!reuse) {
+        reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+      }
 
       Set<OWLSubClassOfAxiom> toRemove = new HashSet<>();
       int checked = 0;
@@ -174,7 +192,9 @@ public final class ReduceOperation {
       logger.info("Checked {} subClassOf axioms, removing {} redundant ones.", checked, toRemove.size());
       ontology.getOWLOntologyManager().removeAxioms(ontology, toRemove);
     } finally {
-      reasoner.dispose();
+      if (!reuse) {
+        reasoner.dispose();
+      }
     }
   }
 

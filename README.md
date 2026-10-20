@@ -262,8 +262,13 @@ memory. Measured with 200,000 individuals in a 10-level class hierarchy (48 MB o
 | `hermit` | 46 s | 2.4 GB |
 | `jfact` | did not finish in 5 minutes | |
 
-- `elk` and `hermit` scale about linearly with the number of individuals. `jfact` grows about
-  quadratically (5,000 individuals: 7 s, 20,000: 60 s); avoid it for large instance data.
+- How `hermit` and `jfact` scale depends on the ontology. In a plain class hierarchy like the one
+  above, `hermit` grows about linearly and `jfact` about quadratically (5,000 individuals: 7 s,
+  20,000: 60 s). When the individuals are linked by properties in an ontology with existential
+  restrictions, both grow much faster. With the pizza ontology and pizzas linked to their
+  toppings, `hermit`'s consistency check alone takes 2 s for 100 pizzas, 14 s for 200 and 45 s for
+  400. Neither `hermit` nor `jfact` finishes 20,000 pizzas in 30 minutes, where `elk` takes 9 s.
+  Use `elk` for large instance data.
 - `elk_emr` creates a helper class for every class and every object property used in class or
   property axioms, so its memory grows with classes × properties: about 0.7 GB for 5,000 classes
   and 40 properties, where `elk` needs 30 MB.
