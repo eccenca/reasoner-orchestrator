@@ -259,8 +259,8 @@ inverse properties or disjointness of three or more classes are written to RDF w
 ### Large ontologies and datasets
 
 Everything is held in memory: OWLAPI loads the whole imports closure, and the reasoners work in
-memory. Measured with 200,000 individuals in a 10-level class hierarchy (48 MB of N-Triples,
-1.8 million inferred class assertions, `--include-indirect` and `--reduce`):
+memory. Measured with 200,000 individuals of the lowest class of a chain of 10 classes (48 MB of
+N-Triples, 1.8 million inferred class assertions, `--include-indirect` and `--reduce`):
 
 | Reasoner | Time | Peak heap |
 |---|---|---|
@@ -268,13 +268,15 @@ memory. Measured with 200,000 individuals in a 10-level class hierarchy (48 MB o
 | `hermit` | 46 s | 2.4 GB |
 | `jfact` | did not finish in 5 minutes | |
 
-- How `hermit` and `jfact` scale depends on the ontology. In a plain class hierarchy like the one
-  above, `hermit` grows about linearly and `jfact` about quadratically (5,000 individuals: 7 s,
-  20,000: 60 s). When the individuals are linked by properties in an ontology with existential
+- How `hermit` and `jfact` scale depends on the ontology. With individuals that only have types,
+  spread over the 512 lowest classes of a tree of 1,023 classes, `hermit` grows linearly (5,000
+  individuals: 36 s, 40,000: 4.5 minutes) and `jfact` quadratically (5,000: 4 s, 20,000: 1 minute,
+  40,000: 4 minutes). In the chain above, where all individuals have the same type, `hermit` is
+  much faster. When the individuals are linked by properties in an ontology with existential
   restrictions, both grow much faster. With the pizza ontology and pizzas linked to their
-  toppings, `hermit`'s consistency check alone takes 2 s for 100 pizzas, 14 s for 200 and 45 s for
-  400. Neither `hermit` nor `jfact` finishes 20,000 pizzas in 30 minutes, where `elk` takes 9 s.
-  Use `elk` for large instance data.
+  toppings, `hermit`'s consistency check alone takes 2 s for 100 pizzas, 14 s for 200, 45 s for 400
+  and more than 5 minutes for 800, and it did not finish 1,000 pizzas in 14 hours. `jfact` does not
+  finish 20,000 pizzas in 30 minutes, where `elk` takes 9 s. Use `elk` for large instance data.
 - `elk_emr` creates a helper class for every class and every object property used in class or
   property axioms, so its memory grows with classes × properties: about 0.7 GB for 5,000 classes
   and 40 properties, where `elk` needs 30 MB.
