@@ -32,6 +32,12 @@ The output ontology always contains only the (filtered) inferred axioms - your i
 asserted axioms are never modified or merged into it. There's no separate `reduce` command;
 reduction is a trailing option on the same invocation (see `--reduce` below).
 
+An unsatisfiable class gets `C SubClassOf owl:Nothing` in the output (with the `subclass`
+generator), and the run continues; ROBOT's `reason` stops with an error instead. An inconsistent
+ontology ends the run with an `InconsistentOntologyException` (exit code 1); `explain -M
+inconsistency` shows why. The `structural` reasoner, which does no real reasoning, finds no
+inconsistency and gives an empty result.
+
 The output declares the object and data properties it uses, so it can be loaded on its own (an
 undeclared property would make a property assertion read as an annotation); other entities are not
 declared. Each axiom gets its own blank nodes for anonymous class and property expressions, also
@@ -58,7 +64,7 @@ java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options]
 - `--exclude-tautologies <mode>`: `false` | `true` | `structural` | `all` (`all` is a synonym for `true`). Default: `false`.
 - `--exclude-external-entities true/false`: Drop inferred axioms that reference entities appearing neither in the input ontology nor in anything it imports. Entities from imported ontologies count as internal and are kept. Default: `false`.
 - `--catalog <file>`: `catalog-v001.xml`-style catalog file for resolving imports. Each entry maps one ontology IRI exactly; relative paths are resolved against the catalog's directory. Every entry is loaded up front, so list only the input's imports closure (as the cmem plugin does); unused entries cost load time and memory. An import that is neither in the catalog nor a local file is fetched from its IRI, e.g. from the web; an import that can't be loaded is an error.
-- `--local-imports-only`: An import that is neither in the catalog nor a local file is an error, without any request. Use it where the input must not make the reasoner fetch arbitrary IRIs, e.g. on a server.
+- `--local-imports-only`: An import that is neither in the catalog nor a local file is an error, without any request. Without this option, such an import is fetched from its IRI, e.g. from the web, and a host that doesn't answer fails the run only after about 20 seconds. Use it where the input must not make the reasoner fetch arbitrary IRIs, e.g. on a server.
 - `--output <file>` or `-o <file>`: Output ontology file. **Required.** The format follows the extension (`.nt`, `.ttl`, `.owl`/`.xml`, `.ofn`, `.omn`, `.owx`, `.obo`; anything else is RDF/XML). A trailing `.gz` (e.g. `result.nt.gz`) gzip-compresses the output.
 - `--reduce`: Run a transitive reduction pass after reasoning, removing the output's `SubClassOf`
   axioms of named classes that are redundant in the class hierarchy of the input and the output
