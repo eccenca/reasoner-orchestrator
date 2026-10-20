@@ -46,7 +46,7 @@
   </properties>
 
   <!-- Libraries that are not on Maven Central, in the Maven repository layout: JFact
-       5.0.4-eccenca.4, a fork of JFact 5.0.3 with fixes. See lib/README.md. -->
+       5.0.4-eccenca.5, a fork of JFact 5.0.3 with fixes. See lib/README.md. -->
   <repositories>
     <repository>
       <id>eccenca-reasoner-lib</id>

@@ -18,8 +18,10 @@ This directory has the texts of the licenses:
   jaxen.txt         jaxen (BSD 3-Clause)
   rdf4j.txt         RDF4J (Eclipse Distribution License 1.0, a BSD 3-Clause License)
 
-The libraries under the LGPL are unmodified, except where THIRD-PARTY.txt says otherwise. Their
-source code is on Maven Central (https://repo.maven.apache.org/maven2/), as the -sources.jar of
-the group, artifact and version that THIRD-PARTY.txt gives for them. The classes of the libraries
+The libraries under the LGPL are unmodified, except JFact 5.0.4-eccenca.5, which is JFact 5.0.3
+with changes by eccenca: fixes of wrong and missing inferences, of crashes and of its running time
+with many individuals. The source code of the unmodified ones is on Maven Central
+(https://repo.maven.apache.org/maven2/), as the -sources.jar of the group, artifact and version
+that THIRD-PARTY.txt gives for them. The classes of the libraries
 are in this jar under their original names, so a modified version of a library can replace them
 on the class path.
