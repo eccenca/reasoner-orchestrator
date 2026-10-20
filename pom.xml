@@ -39,6 +39,8 @@
     <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
     <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
     <maven-shade-plugin.version>3.6.2</maven-shade-plugin.version>
+    <license-maven-plugin.version>2.4.0</license-maven-plugin.version>
+    <maven-dependency-plugin.version>3.11.0</maven-dependency-plugin.version>
     <cyclonedx-maven-plugin.version>2.9.3</cyclonedx-maven-plugin.version>
     <maven-surefire-plugin.version>3.6.0</maven-surefire-plugin.version>
   </properties>
@@ -222,6 +224,14 @@
   </dependencies>
 
   <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <resource>
+        <directory>${project.build.directory}/generated-resources/third-party</directory>
+      </resource>
+    </resources>
     <plugins>
       <!-- Maven Compiler Plugin -->
       <plugin>
@@ -274,6 +284,62 @@
         </configuration>
       </plugin>
 
+      <!-- The licenses of the libraries bundled in the jar, which LGPL and most other licenses
+           require to be passed on with them: META-INF/THIRD-PARTY.txt lists each library with
+           its license (from its pom, or from src/license/override-THIRD-PARTY.properties;
+           a library with neither fails the build), META-INF/licenses/ has the license texts,
+           and META-INF/third-party/<library>/ the license and notice files the library's own
+           jar has, with its copyright lines. Without this, the libraries' META-INF/LICENSE
+           and NOTICE files overwrote each other in the shaded jar. -->
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>license-maven-plugin</artifactId>
+        <version>${license-maven-plugin.version}</version>
+        <executions>
+          <execution>
+            <id>third-party</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>add-third-party</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${project.build.directory}/generated-resources/third-party</outputDirectory>
+              <thirdPartyFilename>META-INF/THIRD-PARTY.txt</thirdPartyFilename>
+              <excludedScopes>test,provided,system</excludedScopes>
+              <overrideUrl>file://${project.basedir}/src/license/override-THIRD-PARTY.properties</overrideUrl>
+              <failOnMissing>true</failOnMissing>
+              <licenseMerges>
+                <licenseMerge>Apache License 2.0|The Apache Software License, Version 2.0|Apache License, Version 2.0|Apache License Version 2.0, January 2004|Apache-2.0|Apache 2|Apache 2.0</licenseMerge>
+                <licenseMerge>Eclipse Public License 2.0|EPL-2.0</licenseMerge>
+                <licenseMerge>MIT License|The MIT License|MIT</licenseMerge>
+                <licenseMerge>BSD 3-Clause License|The BSD 3-Clause License|Revised BSD License</licenseMerge>
+                <licenseMerge>GNU Lesser General Public License 2.1|LGPL 2.1</licenseMerge>
+              </licenseMerges>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <version>${maven-dependency-plugin.version}</version>
+        <executions>
+          <execution>
+            <id>third-party-license-files</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>unpack-dependencies</goal>
+            </goals>
+            <configuration>
+              <includeScope>runtime</includeScope>
+              <includes>META-INF/LICENSE*,META-INF/NOTICE*,META-INF/COPYING*,META-INF/*-LICENSE*,LICENSE*,NOTICE*,**/COPYING*</includes>
+              <useSubDirectoryPerArtifact>true</useSubDirectoryPerArtifact>
+              <outputDirectory>${project.build.directory}/generated-resources/third-party/META-INF/third-party</outputDirectory>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
       <!-- Maven Shade Plugin to create uber-jar -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -307,6 +373,10 @@
                     <exclude>META-INF/*.SF</exclude>
                     <exclude>META-INF/*.DSA</exclude>
                     <exclude>META-INF/*.MF</exclude>
+                    <!-- kept per library under META-INF/third-party/ (see above) -->
+                    <exclude>META-INF/LICENSE*</exclude>
+                    <exclude>META-INF/NOTICE*</exclude>
+                    <exclude>META-INF/COPYING*</exclude>
                   </excludes>
                 </filter>
                 <filter>

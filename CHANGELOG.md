@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - `reason`: an error of the reasoner while generating axioms ends the run with an error (exit code 1). It used to be logged as a warning, and the output, written as if successful, lacked the axioms of that generator. Only a generator the reasoner doesn't support (e.g. `propertyassertion` with ELK) is still skipped with a warning.
 - `task tool:trivy` and the GitLab CI install Trivy and Task from their release archives, checked against the release's checksums, whose own checksum is pinned. They used to run install scripts from the web, Trivy's from its `main` branch.
 - The jar no longer contains the six jars that HermiT's OSGi bundle embeds (about 1 MB): Java never loads classes from a jar inside a jar, and the same libraries are in it unpacked.
+- The jar contains the licenses of the libraries it bundles, which the LGPL, the Apache License and others require to be passed on with them: `META-INF/THIRD-PARTY.txt` lists each library with its license, `META-INF/licenses/` has the license texts, and `META-INF/third-party/` the license and notice files of the libraries' own jars. Shading used to overwrite these files with each other, so the jar had one arbitrary library's `LICENSE` and `NOTICE`.
 
 ### Fixed
 

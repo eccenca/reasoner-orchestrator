@@ -341,3 +341,22 @@ trivy sbom target/eccenca-reasoner.cdx.json
 
 Wherever the jar is shipped (e.g. in the cmem plugin), ship the SBOM from the same build with it
 and replace both together.
+
+The SBOM lacks the licenses of a few libraries, whose poms don't name one or which CycloneDX can't
+read (e.g. JFact from `lib/`); `META-INF/THIRD-PARTY.txt` in the jar has them all.
+
+## Licenses of the bundled libraries
+
+The jar bundles libraries under the Apache License, the LGPL (HermiT, JFact, owlexplanation and
+others), the EPL and BSD-style licenses. Their licenses require them to be passed on with the
+libraries, so the jar contains:
+
+- `META-INF/THIRD-PARTY.txt`: every bundled library with its version and license, from its pom or
+  from `src/license/override-THIRD-PARTY.properties`. A library that has neither fails the build.
+- `META-INF/licenses/`: the license texts, and a README that says which library each applies to
+  and where the source code of the LGPL libraries is.
+- `META-INF/third-party/<library>/`: the license and notice files of the library's own jar, with
+  its copyright lines. Shading used to overwrite these with each other.
+
+When a dependency is added or updated, check `META-INF/licenses/README.txt` for a license that
+isn't covered yet.
