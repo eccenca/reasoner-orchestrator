@@ -18,6 +18,7 @@ import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
+import uk.ac.manchester.cs.jfact.JFactFactory;
 
 import java.util.Set;
 
@@ -89,6 +90,43 @@ class ExplainOperationTest {
   }
 
   // --- explainAsMarkdown: INCONSISTENCY ---------------------------------------------------------
+
+  /**
+   * The inconsistency generator gave its reasoners a time limit of 0 ms. HermiT ignores that, but
+   * JFact enforces it: every consistency check that took more than a few steps of its tableau
+   * threw a TimeOutException, so -M inconsistency failed with JFact on all but tiny ontologies,
+   * consistent or not.
+   */
+  @Test
+  void inconsistency_withJFact_hasNoTimeLimit() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLClass c = df.getOWLClass(IRI.create(NS + "C"));
+    OWLClass d = df.getOWLClass(IRI.create(NS + "D"));
+    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, df.getOWLObjectSomeValuesFrom(p, b)));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(b, df.getOWLObjectUnionOf(c, d)));
+    for (int k = 0; k < 100; k++) {
+      OWLNamedIndividual ik = df.getOWLNamedIndividual(IRI.create(NS + "i" + k));
+      manager.addAxiom(onto, df.getOWLClassAssertionAxiom(a, ik));
+      manager.addAxiom(onto, df.getOWLObjectPropertyAssertionAxiom(p, ik,
+          df.getOWLNamedIndividual(IRI.create(NS + "i" + (k + 1)))));
+    }
+    OWLReasonerFactory jfact = new JFactFactory();
+
+    assertTrue(ExplainOperation.explain(onto, jfact, ExplainOperation.Mode.INCONSISTENCY, null, 1)
+        .axioms.isEmpty());
+
+    OWLNamedIndividual i0 = df.getOWLNamedIndividual(IRI.create(NS + "i0"));
+    OWLAxiom notA = df.getOWLClassAssertionAxiom(df.getOWLObjectComplementOf(a), i0);
+    manager.addAxiom(onto, notA);
+    assertEquals(Set.of(df.getOWLClassAssertionAxiom(a, i0), notA),
+        ExplainOperation.explain(onto, jfact, ExplainOperation.Mode.INCONSISTENCY, null, 1)
+            .axioms);
+  }
 
   // --- explainAsMarkdown: ENTAILMENT -------------------------------------------------------------
 
