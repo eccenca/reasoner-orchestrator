@@ -13,8 +13,13 @@ import org.semanticweb.owlapi.model.OWLObjectProperty;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.model.OWLSubClassOfAxiom;
+import org.semanticweb.owlapi.reasoner.InferenceType;
+import org.semanticweb.owlapi.reasoner.OWLReasoner;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
 import org.semanticweb.owlapi.reasoner.structural.StructuralReasonerFactory;
+
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -264,6 +269,53 @@ class ReduceOperationTest {
     ReduceOperation.reduce(output, input, REASONER_FACTORY);
 
     assertEquals(2, output.getAxiomCount());
+  }
+
+  @Test
+  void withTheReasonerThatClassifiedTheInput_noReasonerIsCreated() throws Exception {
+    // The reason command's reduce step: the reasoner of the reasoning step has the hierarchy.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "input"));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B")));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "B"), cls(df, "C")));
+    OWLOntology output = manager.createOntology(IRI.create(NS + "output"));
+    manager.addAxiom(output, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "C")));
+    manager.addAxiom(output, df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B")));
+    OWLReasoner classified = REASONER_FACTORY.createReasoner(input);
+    classified.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+    CountingFactory factory = new CountingFactory();
+
+    ReduceOperation.reduce(output, input, factory, classified);
+
+    assertEquals(0, factory.created);
+    assertEquals(Set.of(df.getOWLSubClassOfAxiom(cls(df, "A"), cls(df, "B"))),
+        output.axioms().collect(Collectors.toSet()));
+    assertTrue(classified.getSuperClasses(cls(df, "A"), false).containsEntity(cls(df, "C")),
+        "the classified reasoner is not disposed");
+    classified.dispose();
+  }
+
+  @Test
+  void withTheReasonerThatClassifiedTheInput_anonymousSuperClassesGetAReasonerOfTheirOwn()
+      throws Exception {
+    // They need named stand-ins, which the classified reasoner doesn't know.
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "input"));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "C"), cls(df, "B")));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "C")));
+    OWLOntology output = manager.createOntology(IRI.create(NS + "output"));
+    manager.addAxiom(output, df.getOWLSubClassOfAxiom(cls(df, "A"), some(df, "p", "B")));
+    OWLReasoner classified = REASONER_FACTORY.createReasoner(input);
+    classified.precomputeInferences(InferenceType.CLASS_HIERARCHY);
+    CountingFactory factory = new CountingFactory();
+
+    ReduceOperation.reduce(output, input, factory, classified);
+
+    assertEquals(1, factory.created);
+    assertEquals(0, output.getAxiomCount());
+    classified.dispose();
   }
 
   @Test

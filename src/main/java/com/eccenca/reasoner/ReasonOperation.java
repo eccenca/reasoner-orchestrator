@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.util.function.BiConsumer;
 
 /**
  * Perform reasoning on an ontology and produce a new ontology containing the (filtered)
@@ -33,6 +34,18 @@ public class ReasonOperation {
    */
   public static OWLOntology reasonCreateNewOntology(OWLOntology inputOntology,
       OWLReasonerFactory reasonerFactory, Map<String, String> options)
+      throws OWLOntologyCreationException {
+    return reasonCreateNewOntology(inputOntology, reasonerFactory, options, null);
+  }
+
+  /**
+   * As {@link #reasonCreateNewOntology(OWLOntology, OWLReasonerFactory, Map)}, and passes the
+   * output and the reasoner, which has classified the input, to {@code beforeDispose} before
+   * disposing of the reasoner, e.g. to reduce the output with its class hierarchy.
+   */
+  public static OWLOntology reasonCreateNewOntology(OWLOntology inputOntology,
+      OWLReasonerFactory reasonerFactory, Map<String, String> options,
+      BiConsumer<OWLOntology, OWLReasoner> beforeDispose)
       throws OWLOntologyCreationException {
 
     logger.info("Input ontology has {} axioms.", inputOntology.getAxiomCount());
@@ -59,6 +72,9 @@ public class ReasonOperation {
       addMissingDeclarations(inputOntology, newOntology);
 
       logger.info("Output ontology has {} inferred axioms.", newOntology.getAxiomCount());
+      if (beforeDispose != null) {
+        beforeDispose.accept(newOntology, reasoner);
+      }
       return newOntology;
     } finally {
       reasoner.dispose();
