@@ -575,9 +575,11 @@ public final class ExplainOperation {
       OWLOntology ontology, OWLReasonerFactory reasonerFactory, OWLDataFactory df) {
     java.util.function.Supplier<OWLOntologyManager> managerSupplier =
         OWLManager::createOWLOntologyManager;
+    // the last argument is the time limit of the generator's reasoners, in ms: JFact enforces it
+    // (HermiT ignores 0), and neither reason nor explain has a time limit
     InconsistentOntologyExplanationGeneratorFactory factory =
         new InconsistentOntologyExplanationGeneratorFactory(
-            reasonerFactory, df, managerSupplier, 0L);
+            reasonerFactory, df, managerSupplier, Long.MAX_VALUE);
     return factory.createExplanationGenerator(ontology);
   }
 
