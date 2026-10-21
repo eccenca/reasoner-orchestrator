@@ -23,8 +23,14 @@ Arguments are parsed strictly: an unknown argument, a malformed value (e.g. `--m
 file stops the run with an error instead of falling back to a default. Boolean options can be
 passed bare (`--reduce`, meaning true) or with `true`/`false`.
 
+Every command takes `--timeout <minutes>` (decimals allowed, e.g. `0.5`): if it doesn't finish
+within that time, it stops with an error and exit code `3`, without writing its output. It stops
+the whole process, so the limit holds whatever the reasoner is doing (HermiT and JFact check a time
+limit of their own only at some points, ELK not at all), and also covers loading the input and
+writing the output. Without `--timeout`, or with `0`, there is no limit.
+
 Exit codes: `0` on success, `1` when a command fails (the exception is printed to stderr), `2`
-for a missing or unknown command (usage is printed to stderr).
+for a missing or unknown command (usage is printed to stderr), `3` when `--timeout` stopped it.
 
 ## `reason`
 
@@ -237,7 +243,8 @@ inverse properties or disjointness of three or more classes are written to RDF w
   entailed and misses others, with results that vary between runs, misses same individuals, and
   crashes on a union that simplifies to an empty one (e.g. in `owl:Thing SubClassOf owl:Nothing`).
   In the W3C OWL 2 conformance tests it gave no wrong answer; on two deliberately hard tests it did
-  not finish within 10 minutes. Neither `reason` nor `explain` has a time limit.
+  not finish within 10 minutes. Neither `reason` nor `explain` has a time limit, unless one is
+  set with `--timeout`.
 - `elk`: ELK, complete for classification and instance checking in OWL 2 EL. It ignores axioms
   it doesn't support, and the log (stderr) lists them by kind ("Potential incompleteness due to
   occurrences of HasKey"): everything outside OWL 2 EL, and within it keys
