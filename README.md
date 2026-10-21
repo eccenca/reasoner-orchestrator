@@ -243,7 +243,13 @@ inverse properties or disjointness of three or more classes are written to RDF w
   occurrences of HasKey"): everything outside OWL 2 EL, and within it keys
   (`HasKey`), self restrictions, the bottom properties and clashes between datatype values. It
   only checks class-level entailments (subclasses, equivalent and disjoint classes, class and
-  property assertions, same and different individuals, domains).
+  property assertions, same and different individuals, domains). It compares data values in
+  `DataHasValue` restrictions by their lexical form only, ignoring the datatype and the language
+  tag: `"Paris"@en`, `"Paris"@fr` and `"Paris"` are the same value for it, and so are
+  `"3"^^xsd:integer` and `"3"^^xsd:string`, while `"3"^^xsd:integer` and `"3.0"^^xsd:decimal` are
+  not. With such restrictions it can infer wrong subclass and equivalence axioms or report a
+  consistent ontology as inconsistent ([ELK issue #71](https://github.com/liveontologies/elk-reasoner/issues/71));
+  use `hermit` or `jfact` for them.
 - `elk_emr`: ELK wrapped in the geneontology `ExpressionMaterializingReasoner` (EMR), which
   additionally infers existential restrictions (`C SubClassOf: R some D`) as superclasses. There
   is no separate `--emr` flag; requesting `elk_emr` as the reasoner is what triggers it.
