@@ -167,6 +167,25 @@ class IOHelperTest {
     assertFalse(messages.contains("ConnectException"), messages);
   }
 
+  /** OWLAPI fails on these with a NullPointerException ("operands cannot be null or empty"). */
+  @ParameterizedTest
+  @CsvSource({"unionOf, ttl", "intersectionOf, ttl", "unionOf, owl"})
+  void emptyUnionOrIntersection_isAnErrorNamingTheCause(String construct, String extension)
+      throws Exception {
+    Path input = tmp.resolve("empty." + extension);
+    Files.writeString(input, extension.equals("ttl")
+        ? "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
+            + "<urn:t> a owl:Ontology .\n<urn:t#E> a owl:Class ; owl:" + construct + " () .\n"
+        : "<?xml version=\"1.0\"?>\n<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" "
+            + "xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\n<owl:Ontology rdf:about=\"urn:t\"/>\n"
+            + "<owl:Class rdf:about=\"urn:t#E\"><owl:" + construct
+            + " rdf:parseType=\"Collection\"/></owl:Class>\n</rdf:RDF>\n");
+    IOException e = assertThrows(IOException.class,
+        () -> IOHelper.loadOntology(input.toString(), null));
+    assertTrue(e.getMessage().contains("has an empty list"), e.getMessage());
+    assertTrue(e.getMessage().contains(input.toString()), e.getMessage());
+  }
+
   @Test
   void catalog_relativePathsResolveAgainstCatalogDirectory() throws Exception {
     // The test JVM's working directory is the project root, so these paths only resolve if

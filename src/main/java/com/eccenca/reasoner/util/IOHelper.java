@@ -127,8 +127,23 @@ public class IOHelper {
                 message += "\n" + describeUnresolved(unresolved);
             }
             throw new IOException(message, e);
+        } catch (NullPointerException e) {
+            if (!EMPTY_OPERANDS.equals(e.getMessage())) {
+                throw e;
+            }
+            // OWLAPI's parsers create the class expression of an owl:unionOf or
+            // owl:intersectionOf with an empty list (rdf:nil), which OWL 1 allowed, and its
+            // data factory then rejects it with this exception
+            throw new IOException("Failed to load ontology: " + ontologyPath + ": an owl:unionOf "
+                    + "or owl:intersectionOf has an empty list, which OWL 2 doesn't allow and "
+                    + "OWLAPI can't read (https://github.com/owlcs/owlapi/issues/951). An empty "
+                    + "union means owl:Nothing, an empty intersection owl:Thing; use these instead.",
+                    e);
         }
     }
+
+    /** The message of OWLAPI's exception for a union or intersection without operands. */
+    private static final String EMPTY_OPERANDS = "operands cannot be null or empty";
 
     /**
      * As {@link #loadOntology(String, String, boolean)}, fetching imports that are neither in the
