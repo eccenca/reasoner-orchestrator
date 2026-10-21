@@ -3,10 +3,10 @@
   <groupId>net.sourceforge.owlapi</groupId>
   <artifactId>org.semanticweb.hermit</artifactId>
   <versioning>
-    <release>1.4.6.519-eccenca.1</release>
+    <release>1.4.6.519-eccenca.2</release>
     <versions>
-      <version>1.4.6.519-eccenca.1</version>
+      <version>1.4.6.519-eccenca.2</version>
     </versions>
-    <lastUpdated>20261021012923</lastUpdated>
+    <lastUpdated>20261021082223</lastUpdated>
   </versioning>
 </metadata>

@@ -3,15 +3,15 @@
 A Maven repository (standard layout) for libraries that are not on Maven Central. The pom
 declares it as the repository `eccenca-reasoner-lib`.
 
-## JFact 5.0.4-eccenca.5
+## JFact 5.0.4-eccenca.6
 
-`net/sourceforge/owlapi/jfact/5.0.4-eccenca.5/` holds a fork of
+`net/sourceforge/owlapi/jfact/5.0.4-eccenca.6/` holds a fork of
 [JFact](https://github.com/owlcs/jfact) 5.0.3 with fixes for wrong and missing inferences, false
 inconsistencies, run-to-run differences in results and running time, a running time quadratic in
 the number of individuals, and crashes. JFact has had no release since 5.0.3 in
 2017; the fixes are meant to be proposed upstream, and once a release has them, this fork can go.
 
-- Built from the fork's tag `jfact-5.0.4-eccenca.5` (commit 06ec389, branch `fixes`), which is
+- Built from the fork's tag `jfact-5.0.4-eccenca.6` (commit c339d69, branch `fixes`), which is
   owlcs/jfact `version5` at a800202 plus the fixes, each in a commit of its own, and fixes to the
   build. The fork's `CHANGELOG.md` lists the fixes and the upstream issues.
 - The pom is the fork's own, so Maven resolves JFact's dependencies from it, and the SBOM lists
@@ -19,16 +19,16 @@ the number of individuals, and crashes. JFact has had no release since 5.0.3 in
 - The sources jar is the source code of this build. JFact is licensed under the LGPL 2.1, which
   requires the source of a modified version to be available to those who receive it.
 
-## HermiT 1.4.6.519-eccenca.1
+## HermiT 1.4.6.519-eccenca.2
 
-`net/sourceforge/owlapi/org.semanticweb.hermit/1.4.6.519-eccenca.1/` holds a fork of
+`net/sourceforge/owlapi/org.semanticweb.hermit/1.4.6.519-eccenca.2/` holds a fork of
 [HermiT](https://github.com/owlcs/hermit-reasoner) 1.4.5.519 with fixes for wrong and missing types
-and same individuals, types that varied between runs, a crash on unions that simplify to an empty
-one, and its running time with many individuals. Its upstream `master` has a fix of the crash, but
+and same individuals, results and running times that varied between runs, a crash on unions that
+simplify to an empty one, and its running time with many individuals. Its upstream `master` has a fix of the crash, but
 no release since 1.4.5.519; the fixes are meant to be proposed upstream, and once a release has
 them, this fork can go.
 
-- Built from the fork's tag `hermit-1.4.6.519-eccenca.1` (commit a9c0dc79, branch `fixes`), which
+- Built from the fork's tag `hermit-1.4.6.519-eccenca.2` (commit 55206603, branch `fixes`), which
   is owlcs/hermit-reasoner `master` at df7e00b9 plus the fixes, each in a commit of its own, and a
   fix to the test setup. The fork's `CHANGELOG.md` lists the fixes.
 - The pom is the fork's own. Unlike 1.4.5.519, it depends on `commons-cli` instead of
@@ -52,7 +52,7 @@ mvn deploy:deploy-file -Dfile=jfact-<version>.jar -DpomFile=pom.xml -Dpackaging=
 `-Dpackaging=jar` is needed because the pom's packaging is `bundle`, which would otherwise become
 the file extension. Then set `jfact.version` in the pom and remove the old version's directory.
 
-Give every new build a new version, e.g. `5.0.4-eccenca.6` or `1.4.6.519-eccenca.2`. Maven copies
+Give every new build a new version, e.g. `5.0.4-eccenca.7` or `1.4.6.519-eccenca.3`. Maven copies
 a release version into the local repository (`~/.m2`) once and then never reads it from `lib/`
 again, and the GitLab CI caches that repository as long as the pom doesn't change: a new jar under
 the same version would not be used.

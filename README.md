@@ -269,7 +269,7 @@ N-Triples, 1.8 million inferred class assertions, `--include-indirect` and `--re
 |---|---|---|
 | `elk` | 28 s | 1.8 GB |
 | `hermit` | 41 s | 2.3 GB |
-| `jfact` | 3.7 minutes | 2.6 GB |
+| `jfact` | 4 minutes | 2.6 GB |
 
 - How `hermit` and `jfact` scale depends on the ontology. With individuals that only have types,
   spread over the 512 lowest classes of a tree of 1,023 classes, both grow linearly, `jfact` much
@@ -277,9 +277,9 @@ N-Triples, 1.8 million inferred class assertions, `--include-indirect` and `--re
   chain above, where all individuals have the same type, `hermit` is much faster. When the
   individuals are linked by properties in an ontology with existential restrictions, `hermit`
   grows much faster: with the pizza ontology and pizzas linked to their toppings, its consistency
-  check alone takes about 2 s for 100 pizzas, 4 s for 200, 30 s for 400 and 1 to 3 minutes for 800,
-  varying a lot between runs, and `reason` with class assertions takes 4 minutes for 100 pizzas,
-  as each of its tests goes through all individuals. `jfact` takes 2 s for 800 pizzas, 5 s for 4,000
+  check alone takes 1 s for 100 pizzas, 3.5 s for 200, 13 s for 400 and 51 s for 800, and `reason`
+  with class assertions takes 3.5 minutes for 100 pizzas, as each of its tests goes through all
+  individuals. `jfact` takes 2 s for 800 pizzas, 5 s for 4,000
   and 51 s for 20,000, where `elk` takes 9 s. Use `elk` for large instance data if the ontology is
   within OWL 2 EL, otherwise `jfact`.
 - `elk_emr` creates a helper class for every class and every object property used in class or
