@@ -17,7 +17,6 @@ import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.reasoner.InferenceType;
 import org.semanticweb.owlapi.reasoner.OWLReasoner;
 import org.semanticweb.owlapi.reasoner.OWLReasonerFactory;
-import org.semanticweb.owlapi.reasoner.ReasonerInternalException;
 import org.semanticweb.owlapi.reasoner.structural.StructuralReasonerFactory;
 import uk.ac.manchester.cs.jfact.JFactFactory;
 
@@ -63,7 +62,7 @@ class ReasonerFactoryHelperTest {
   }
 
   @Test
-  void hermit_resolvesToHermitReasonerFactory() {
+  void hermit_resolvesToHermitsReasonerFactory() {
     assertInstanceOf(ReasonerFactory.class, ReasonerFactoryHelper.getReasonerFactory("hermit"));
   }
 
@@ -198,7 +197,7 @@ class ReasonerFactoryHelperTest {
 
   @Test
   void hermit_ontologyStatingThatOwlThingIsEmpty_isInconsistent() throws Exception {
-    // HermiT 1.4.5.519 itself crashes on this (an empty union OWLAPI 5 rejects).
+    // HermiT 1.4.5.519 crashed on this (an empty union OWLAPI 5 rejects); the fork doesn't.
     OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
     OWLDataFactory df = manager.getOWLDataFactory();
     OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
@@ -214,8 +213,8 @@ class ReasonerFactoryHelperTest {
 
   /**
    * A SubClassOf p some (owl:Nothing or (q some owl:Nothing)), B SubClassOf A and an individual:
-   * consistent, only A and B are unsatisfiable. HermiT crashes on the nested union as on an axiom
-   * stating that owl:Thing is empty, but that is no reason to call the ontology inconsistent.
+   * consistent, only A and B are unsatisfiable. HermiT 1.4.5.519 crashed on the nested union as on
+   * an axiom stating that owl:Thing is empty.
    */
   private static OWLOntology nestedUnionSimplifyingToEmpty(OWLOntologyManager manager)
       throws Exception {
@@ -233,12 +232,18 @@ class ReasonerFactoryHelperTest {
   }
 
   @Test
-  void hermit_nestedUnionSimplifyingToEmpty_isAnErrorNotAnInconsistency() throws Exception {
+  void hermit_nestedUnionSimplifyingToEmpty_makesOnlyItsClassesUnsatisfiable() throws Exception {
     OWLOntology onto = nestedUnionSimplifyingToEmpty(OWLManager.createOWLOntologyManager());
-    OWLReasonerFactory factory = ReasonerFactoryHelper.getReasonerFactory("hermit");
-    ReasonerInternalException e =
-        assertThrows(ReasonerInternalException.class, () -> factory.createReasoner(onto));
-    assertTrue(e.getMessage().contains("simplifies to an empty one"), e.getMessage());
+    OWLDataFactory df = onto.getOWLOntologyManager().getOWLDataFactory();
+    OWLReasoner reasoner = ReasonerFactoryHelper.getReasonerFactory("hermit").createReasoner(onto);
+    try {
+      assertTrue(reasoner.isConsistent());
+      assertFalse(reasoner.isSatisfiable(df.getOWLClass(IRI.create(NS + "A"))));
+      assertFalse(reasoner.isSatisfiable(df.getOWLClass(IRI.create(NS + "B"))));
+      assertTrue(reasoner.isSatisfiable(df.getOWLThing()));
+    } finally {
+      reasoner.dispose();
+    }
   }
 
   @Test
