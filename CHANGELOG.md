@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Added
 
+- Option `--timeout <minutes>` for every command: a command that doesn't finish within the time limit stops with an error and exit code 3, whatever the reasoner is doing. Without it, there is no limit, as before.
 - Option `--local-imports-only` for `reason`, `explain` and `validate-profile`: an import that is neither in the catalog nor a local file is an error, instead of being fetched from its IRI (e.g. from the web), so the input can't make the reasoner send requests to arbitrary addresses.
 
 ### Changed

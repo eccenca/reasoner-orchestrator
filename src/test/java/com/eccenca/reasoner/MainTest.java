@@ -49,6 +49,25 @@ class MainTest {
   }
 
   @ParameterizedTest
+  @ValueSource(strings = {"10", "0", "0.5"})
+  void timeout_aCommandFinishingInTimeRunsNormally(String minutes) throws Exception {
+    Path out = tmp.resolve("out.nt");
+    assertEquals(0, Main.run(new String[] {"reason", "--timeout", minutes, "--input", input(),
+        "--include-indirect", "--output", out.toString()}));
+    assertTrue(Files.readString(out).contains(subClassTriple("A", "C")));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"-1", "ten", "NaN", "Infinity"})
+  void timeout_invalidValue_isRejected(String minutes) throws Exception {
+    String in = input();
+    IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+        () -> Main.run(new String[] {"reason", "--timeout", minutes, "--input", in,
+            "--output", tmp.resolve("out.nt").toString()}));
+    assertTrue(e.getMessage().contains("--timeout"), e.getMessage());
+  }
+
+  @ParameterizedTest
   @ValueSource(strings = {"reason", "REASON", "Reason"})
   void reasonCommand_isDispatchedCaseInsensitively(String command) throws Exception {
     Path out = tmp.resolve("out.nt");

@@ -3,8 +3,10 @@ package com.eccenca.reasoner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.jar.JarFile;
@@ -42,9 +44,48 @@ public class Main {
   /**
    * Dispatch to the sub-command. Returns the process exit code: 0 on success, 2 for a missing
    * or unknown command (after printing usage). Failures inside a command propagate as
-   * exceptions, which end the JVM with exit code 1.
+   * exceptions, which end the JVM with exit code 1. With --timeout, a command that doesn't
+   * finish in time ends the JVM with exit code 3 (see {@link Watchdog}).
    */
   static int run(String[] args) throws Exception {
+    int timeoutIndex = Arrays.asList(args).indexOf("--timeout");
+    if (timeoutIndex < 0) {
+      return dispatch(args);
+    }
+    double minutes = parseTimeout(Args.requireValue(args, timeoutIndex + 1, "--timeout"));
+    String[] rest = new String[args.length - 2];
+    System.arraycopy(args, 0, rest, 0, timeoutIndex);
+    System.arraycopy(args, timeoutIndex + 2, rest, timeoutIndex, args.length - timeoutIndex - 2);
+    if (minutes == 0) {
+      return dispatch(rest);
+    }
+    Thread watchdog = Watchdog.start(Duration.ofMillis(Math.round(minutes * 60_000)),
+        Watchdog.stopProcess(new BigDecimal(Double.toString(minutes)).stripTrailingZeros()
+            .toPlainString() + (minutes == 1 ? " minute" : " minutes")));
+    try {
+      return dispatch(rest);
+    } finally {
+      watchdog.interrupt();
+    }
+  }
+
+  /** The value of --timeout: minutes, 0 for no limit. */
+  static double parseTimeout(String value) {
+    double minutes;
+    try {
+      minutes = Double.parseDouble(value.trim());
+    } catch (NumberFormatException e) {
+      throw new IllegalArgumentException(
+          "--timeout must be a number of minutes, got \"" + value + "\"");
+    }
+    if (!(minutes >= 0) || Double.isInfinite(minutes)) {
+      throw new IllegalArgumentException(
+          "--timeout must be a number of minutes, 0 for no limit, got \"" + value + "\"");
+    }
+    return minutes;
+  }
+
+  private static int dispatch(String[] args) throws Exception {
     if (args.length == 0) {
       printUsage();
       return 2;
@@ -116,5 +157,7 @@ public class Main {
     System.err.println("  java -jar eccenca-reasoner.jar validate-profile --input <file> "
         + "[--catalog <file>] [--profile Full|DL|EL|QL|RL]");
     System.err.println("  java -jar eccenca-reasoner.jar --version");
+    System.err.println("Any command takes --timeout <minutes>: if it doesn't finish in time, it "
+        + "stops with exit code " + Watchdog.EXIT_CODE + ".");
   }
 }
