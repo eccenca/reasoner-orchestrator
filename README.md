@@ -334,7 +334,7 @@ compile, which Maven would take as up to date.
 `mvn package` also writes a [CycloneDX](https://cyclonedx.org/) SBOM of the libraries bundled in
 the jar to `target/eccenca-reasoner.cdx.json`. The jar is shaded: it keeps only the Maven metadata
 (`META-INF/maven/…/pom.properties`) the libraries were published with, so a vulnerability scan of
-the jar misses libraries published without it (e.g. trove4j, xz, woodstox-core-asl). The SBOM
+the jar misses libraries published without it (e.g. trove4j, xz, caffeine). The SBOM
 lists all of them with their exact versions. `task check:trivy` scans both the jar and the SBOM:
 
 ```shell
