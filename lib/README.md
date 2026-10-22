@@ -19,16 +19,16 @@ the number of individuals, and crashes. JFact has had no release since 5.0.3 in
 - The sources jar is the source code of this build. JFact is licensed under the LGPL 2.1, which
   requires the source of a modified version to be available to those who receive it.
 
-## HermiT 1.4.6.519-eccenca.3
+## HermiT 1.4.6.519-eccenca.4
 
-`net/sourceforge/owlapi/org.semanticweb.hermit/1.4.6.519-eccenca.3/` holds a fork of
+`net/sourceforge/owlapi/org.semanticweb.hermit/1.4.6.519-eccenca.4/` holds a fork of
 [HermiT](https://github.com/owlcs/hermit-reasoner) 1.4.5.519 with fixes for wrong and missing types
 and same individuals, results and running times that varied between runs, a crash on unions that
-simplify to an empty one, and its running time with many individuals. Its upstream `master` has a fix of the crash, but
-no release since 1.4.5.519; the fixes are meant to be proposed upstream, and once a release has
-them, this fork can go.
+simplify to an empty one, and its running time with many individuals, also when they are linked by
+properties. Its upstream `master` has a fix of the crash, but no release since 1.4.5.519; the fixes
+are meant to be proposed upstream, and once a release has them, this fork can go.
 
-- Built from the fork's tag `hermit-1.4.6.519-eccenca.3` (commit 14017e27, branch `fixes`), which
+- Built from the fork's tag `hermit-1.4.6.519-eccenca.4` (commit b1dc396c, branch `fixes`), which
   is owlcs/hermit-reasoner `master` at df7e00b9 plus the fixes, each in a commit of its own, and a
   fix to the test setup. The fork's `CHANGELOG.md` lists the fixes.
 - The pom is the fork's own. Unlike 1.4.5.519, it depends on `commons-cli` instead of
