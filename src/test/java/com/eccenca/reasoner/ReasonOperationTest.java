@@ -261,6 +261,35 @@ class ReasonOperationTest {
         "the HermiT tautology checker must recognise D subClassOf owl:Thing as entailed by nothing");
   }
 
+  /**
+   * Class assertions of a named class are decided without the reasoner: only an owl:Thing one is
+   * a tautology; the type an individual has from a subclass is kept.
+   */
+  @Test
+  void excludeTautologiesTrue_dropsOnlyTheOwlThingClassAssertion() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology input = manager.createOntology(IRI.create(NS + "onto"));
+
+    OWLClass a = cls(df, "A");
+    OWLClass b = cls(df, "B");
+    OWLNamedIndividual x = df.getOWLNamedIndividual(IRI.create(NS + "x"));
+    manager.addAxiom(input, df.getOWLSubClassOfAxiom(a, b));
+    manager.addAxiom(input, df.getOWLClassAssertionAxiom(a, x));
+
+    Map<String, String> options = optionsWith("axiom-generators", "classassertion");
+    options.put("include-indirect", "true");
+    options.put("exclude-owl-thing", "false");
+    options.put("exclude-tautologies", "true");
+
+    OWLOntology output = ReasonOperation.reasonCreateNewOntology(input, REASONER_FACTORY, options);
+
+    assertTrue(output.containsAxiom(df.getOWLClassAssertionAxiom(b, x)),
+        "B(x) follows from the input and is no tautology");
+    assertFalse(output.containsAxiom(df.getOWLClassAssertionAxiom(df.getOWLThing(), x)),
+        "owl:Thing(x) is a tautology and must be filtered");
+  }
+
   @Test
   void excludeTautologiesFalse_keepsANonTautologicalInference() throws Exception {
     // Control for the two tests above: with the filter off, a genuine (non-tautological)
