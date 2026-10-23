@@ -232,6 +232,9 @@ public class ReasonOperation {
           .forEach(ax -> annotatedInputAxioms.add(ax.getAxiomWithoutAnnotations()));
     }
 
+    // added all at once: adding them one by one went through OWLAPI's change handling, with a
+    // write lock, for each axiom (8% of the time for 1.8 million class assertions)
+    List<OWLAxiom> filtered = new ArrayList<>();
     try {
       for (OWLAxiom axiom : inferred) {
         // Axiom equality includes annotations, so an asserted axiom carrying annotations would
@@ -258,8 +261,9 @@ public class ReasonOperation {
           continue;
         }
 
-        newManager.addAxiom(newOntology, axiom);
+        filtered.add(axiom);
       }
+      newManager.addAxioms(newOntology, filtered);
     } finally {
       if (tautologyChecker != null) {
         tautologyChecker.dispose();
@@ -306,6 +310,22 @@ public class ReasonOperation {
         return declaration.getEntity().isBuiltIn();
       }
     } else if (tautologyChecker != null) {
+      // The most common inferred axioms are decided without the checker, which HermiT answers
+      // the same way but with a test for each axiom: on the empty ontology, a named class is
+      // owl:Thing only if it is owl:Thing, and below another one only if they are the same, it
+      // is owl:Nothing or the other is owl:Thing.
+      if (axiom instanceof OWLClassAssertionAxiom
+          && !((OWLClassAssertionAxiom) axiom).getClassExpression().isAnonymous()) {
+        return ((OWLClassAssertionAxiom) axiom).getClassExpression().isOWLThing();
+      }
+      if (axiom instanceof OWLSubClassOfAxiom
+          && !((OWLSubClassOfAxiom) axiom).getSubClass().isAnonymous()
+          && !((OWLSubClassOfAxiom) axiom).getSuperClass().isAnonymous()) {
+        OWLSubClassOfAxiom subClassOfAxiom = (OWLSubClassOfAxiom) axiom;
+        return subClassOfAxiom.getSuperClass().isOWLThing()
+            || subClassOfAxiom.getSubClass().isOWLNothing()
+            || subClassOfAxiom.getSubClass().equals(subClassOfAxiom.getSuperClass());
+      }
       if (!(axiom instanceof OWLDeclarationAxiom) && axiom instanceof OWLLogicalAxiom) {
         return tautologyChecker.isEntailed(axiom);
       }
