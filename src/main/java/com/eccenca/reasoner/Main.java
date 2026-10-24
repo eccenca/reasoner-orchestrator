@@ -34,11 +34,42 @@ public class Main {
 
   private static final Logger logger = LoggerFactory.getLogger(Main.class);
 
+  /**
+   * The stack size of the thread that runs the command. The reasoners recurse once per level of
+   * some structures, e.g. JFact once per class of a chain of subclasses or per member of a
+   * DisjointClasses axiom, and overflowed the default stack (about 1 MB) at a few thousand classes
+   * or a thousand members. The size is only reserved: memory is used only as deep as the stack
+   * actually gets.
+   */
+  static final long STACK_SIZE = 512L * 1024 * 1024;
+
   public static void main(String[] args) throws Exception {
-    int exitCode = run(args);
+    int exitCode = runWithLargeStack(args);
     if (exitCode != 0) {
       System.exit(exitCode);
     }
+  }
+
+  /** {@link #run} on a thread with a stack of {@link #STACK_SIZE}, passing on its failure. */
+  static int runWithLargeStack(String[] args) throws Exception {
+    int[] exitCode = new int[1];
+    Throwable[] failure = new Throwable[1];
+    Thread thread = new Thread(null, () -> {
+      try {
+        exitCode[0] = run(args);
+      } catch (Throwable t) {
+        failure[0] = t;
+      }
+    }, "eccenca-reasoner", STACK_SIZE);
+    thread.start();
+    thread.join();
+    if (failure[0] instanceof Exception) {
+      throw (Exception) failure[0];
+    }
+    if (failure[0] instanceof Error) {
+      throw (Error) failure[0];
+    }
+    return exitCode[0];
   }
 
   /**
