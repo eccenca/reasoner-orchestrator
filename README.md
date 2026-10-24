@@ -282,19 +282,18 @@ N-Triples, 1.8 million inferred class assertions, `--include-indirect` and `--re
 
 | Reasoner | Time | Peak heap |
 |---|---|---|
-| `elk` | 28 s | 1.8 GB |
-| `hermit` | 41 s | 2.3 GB |
-| `jfact` | 4 minutes | 2.6 GB |
+| `elk` | 22 s | 1.8 GB |
+| `hermit` | 30 s | 2.4 GB |
+| `jfact` | 25 s | 2.7 GB |
 
 - How `hermit` and `jfact` scale depends on the ontology. With individuals that only have types,
-  spread over the 512 lowest classes of a tree of 1,023 classes, both grow linearly, `jfact` much
-  more slowly (5,000 individuals: 2 s, 40,000: 9 s) than `hermit` (4 s and 22 s). In the
-  chain above, where all individuals have the same type, `hermit` is much faster. When the
-  individuals are linked by properties in an ontology with existential restrictions, `jfact` is
-  several times faster: with the pizza ontology and pizzas linked to their toppings, `reason` with
-  class assertions takes 1.5 s for 100 pizzas with `hermit`, 8 s for 800, 31 s for 4,000 and 4.5
-  minutes for 20,000; `jfact` takes 2 s for 800, 5 s for 4,000 and 51 s for 20,000, where `elk`
-  takes 9 s; all three give the same output. Use `elk` for large instance data if the ontology is
+  spread over the 512 lowest classes of a tree of 1,023 classes, both grow linearly and take about
+  the same time (5,000 individuals: 2 s, 40,000: 6 s). When the individuals are linked by
+  properties in an ontology with existential restrictions, `jfact` is several times faster: with
+  the pizza ontology and pizzas linked to their toppings, `reason` with class assertions takes
+  1.2 s for 100 pizzas with `hermit`, 5 s for 800, 24 s for 4,000 and 2.4 minutes for 20,000;
+  `jfact` takes 1.4 s for 800, 4 s for 4,000 and 15 s for 20,000, where `elk` takes 9 s; all three
+  give the same output. Use `elk` for large instance data if the ontology is
   within OWL 2 EL, otherwise `jfact`, or `hermit` for reasoning that JFact lacks (see above).
 - `elk_emr` creates a helper class for every class and every object property used in class or
   property axioms, so its memory grows with classes × properties: about 0.7 GB for 5,000 classes
