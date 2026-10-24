@@ -229,9 +229,8 @@ inverse properties or disjointness of three or more classes are written to RDF w
   under a domain you control, e.g. `--skolem-base https://example.org/.well-known/genid/`.
 - With a fixed base, the same expression gets the same IRI in every output unless
   `--skolem-scope` differs, e.g. the IRI of the graph the output is loaded into.
-- Only the triples involving blank nodes are kept in memory: the output is first written to a
-  temporary N-Triples file next to the output file (about the size of the output, deleted
-  afterwards), which is then read twice.
+- Only the triples involving blank nodes are kept in memory: the other triples are written at
+  once, and the replaced ones at the end of the output.
 - The result is lossless RDF but no longer OWL 2 in RDF: the OWL mapping requires blank nodes
   for class expressions, so tools that read the graph as an ontology may misinterpret these
   nodes. Blank nodes are therefore kept unless `--skolemize` is given.

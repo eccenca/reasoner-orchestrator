@@ -12,10 +12,8 @@ import org.eclipse.rdf4j.model.impl.SimpleValueFactory;
 import org.eclipse.rdf4j.rio.RDFFormat;
 import org.eclipse.rdf4j.rio.RDFHandler;
 import org.eclipse.rdf4j.rio.RDFParser;
-import org.eclipse.rdf4j.rio.RDFWriter;
 import org.eclipse.rdf4j.rio.Rio;
 import org.eclipse.rdf4j.rio.helpers.AbstractRDFHandler;
-import org.eclipse.rdf4j.rio.helpers.BasicParserSettings;
 import org.eclipse.rdf4j.rio.helpers.NTriplesUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -127,61 +125,94 @@ public final class Skolemizer {
   }
 
   /**
-   * Read an N-Triples file and write it in the given format with its blank nodes replaced,
-   * without holding the document in memory: the file is read twice, and only the triples
-   * involving a blank node are kept (they are all the IRIs depend on). The result is the same
-   * as {@link #skolemize(Model)}.
+   * A handler that passes the statements it receives on to the writer with their blank nodes
+   * replaced (see {@link #handler(RDFHandler, Map)}).
+   */
+  public final class Handler extends AbstractRDFHandler {
+    private final RDFHandler writer;
+    private final Map<String, String> namespaces;
+    private final List<Statement> blankNodeStatements = new ArrayList<>();
+
+    private Handler(RDFHandler writer, Map<String, String> namespaces) {
+      this.writer = writer;
+      this.namespaces = namespaces;
+    }
+
+    @Override
+    public void startRDF() {
+      writer.startRDF();
+      namespaces.forEach(writer::handleNamespace);
+    }
+
+    @Override
+    public void handleStatement(Statement st) {
+      if (st.getSubject() instanceof BNode || st.getObject() instanceof BNode) {
+        blankNodeStatements.add(st);
+      } else {
+        writer.handleStatement(st);
+      }
+    }
+
+    /** Does nothing: the replaced statements are written by {@link #finish()}. */
+    @Override
+    public void endRDF() {
+    }
+
+    /** Writes the statements involving blank nodes, replaced, and ends the writer's document. */
+    public void finish() {
+      Map<BNode, IRI> iris = iris(blankNodeStatements);
+      // Blank nodes that got the same IRI produce the same triples; write those only once.
+      Set<Statement> replacedWritten = new HashSet<>();
+      for (Statement st : blankNodeStatements) {
+        Statement replaced = replace(st, iris);
+        if (replacedWritten.add(replaced)) {
+          writer.handleStatement(replaced);
+        }
+      }
+      blankNodeStatements.clear();
+      writer.endRDF();
+    }
+  }
+
+  /**
+   * A handler that passes the statements it receives on to the writer with their blank nodes
+   * replaced, without holding the document in memory: statements without a blank node are passed
+   * on at once, and only those involving a blank node are kept (they are all the IRIs depend on).
+   * {@link Handler#finish()}, called once the source is done, writes these, replaced, and ends the
+   * writer's document. The result is the same as {@link #skolemize(Model)}, except that the
+   * replaced statements come last.
    *
-   * @param ntriples the document, read twice
+   * The work is left to finish() rather than endRDF() so that it can run after the source has
+   * released its own memory: OWLAPI's renderer keeps every statement it rendered until endRDF()
+   * returns.
+   *
+   * Namespaces and comments from the source are dropped; the writer gets the given namespaces.
+   *
+   * @param writer receives the result, including startRDF and endRDF
+   * @param namespaces prefix -> namespace, for formats that use prefixes
+   */
+  public Handler handler(RDFHandler writer, Map<String, String> namespaces) {
+    return new Handler(writer, namespaces);
+  }
+
+  /**
+   * Read an N-Triples file and write it in the given format with its blank nodes replaced (see
+   * {@link #handler(RDFHandler, Map)}).
+   *
+   * @param ntriples the document
    * @param out receives the result
    * @param format the output format
    * @param namespaces prefix -> namespace, for formats that use prefixes
    */
   public void skolemize(Path ntriples, OutputStream out, RDFFormat format,
       Map<String, String> namespaces) throws IOException {
-    // Pass 1: the triples with a blank node, enough to compute every IRI.
-    List<Statement> blankNodeStatements = new ArrayList<>();
-    parse(ntriples, new AbstractRDFHandler() {
-      @Override
-      public void handleStatement(Statement st) {
-        if (st.getSubject() instanceof BNode || st.getObject() instanceof BNode) {
-          blankNodeStatements.add(st);
-        }
-      }
-    });
-    Map<BNode, IRI> iris = iris(blankNodeStatements);
-    blankNodeStatements.clear();
-
-    // Pass 2: every triple, blank nodes replaced, streamed to the writer. Blank nodes that got
-    // the same IRI produce the same triples; write those only once.
-    Set<Statement> replacedWritten = new HashSet<>();
-    RDFWriter writer = Rio.createWriter(format, out);
-    writer.startRDF();
-    namespaces.forEach(writer::handleNamespace);
-    parse(ntriples, new AbstractRDFHandler() {
-      @Override
-      public void handleStatement(Statement st) {
-        if (st.getSubject() instanceof BNode || st.getObject() instanceof BNode) {
-          Statement replaced = replace(st, iris);
-          if (replacedWritten.add(replaced)) {
-            writer.handleStatement(replaced);
-          }
-        } else {
-          writer.handleStatement(st);
-        }
-      }
-    });
-    writer.endRDF();
-  }
-
-  private static void parse(Path ntriples, RDFHandler handler) throws IOException {
+    Handler handler = handler(Rio.createWriter(format, out), namespaces);
     RDFParser parser = Rio.createParser(RDFFormat.NTRIPLES);
-    // Both passes must see the same blank nodes for the same labels.
-    parser.getParserConfig().set(BasicParserSettings.PRESERVE_BNODE_IDS, true);
     parser.setRDFHandler(handler);
     try (InputStream in = new BufferedInputStream(Files.newInputStream(ntriples))) {
       parser.parse(in, "");
     }
+    handler.finish();
   }
 
   private static Statement replace(Statement st, Map<BNode, IRI> iris) {
