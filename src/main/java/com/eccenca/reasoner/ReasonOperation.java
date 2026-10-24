@@ -55,8 +55,9 @@ public class ReasonOperation {
       long startTime = System.currentTimeMillis();
       logger.info("Starting reasoning...");
 
+      // The object property hierarchy is computed when a generator asks for it: with HermiT and
+      // individuals referred to in class expressions, each of its tests covers the whole ABox.
       reasoner.precomputeInferences(InferenceType.CLASS_HIERARCHY);
-      reasoner.precomputeInferences(InferenceType.OBJECT_PROPERTY_HIERARCHY);
 
       logger.info("Reasoning took {} ms.", System.currentTimeMillis() - startTime);
 
