@@ -5,18 +5,19 @@ import org.semanticweb.owlapi.model.*;
 import org.semanticweb.owlapi.formats.*;
 import org.semanticweb.owlapi.io.FileDocumentSource;
 import org.semanticweb.owlapi.io.StreamDocumentSource;
+import org.semanticweb.owlapi.io.StreamDocumentTarget;
 import org.semanticweb.owlapi.io.OWLOntologyDocumentSource;
 import org.semanticweb.owlapi.io.UnparsableOntologyException;
+import org.semanticweb.owlapi.rio.RioStorer;
 import org.semanticweb.owlapi.util.OWLObjectDuplicator;
 
 import org.eclipse.rdf4j.rio.RDFFormat;
+import org.eclipse.rdf4j.rio.Rio;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.*;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -482,41 +483,50 @@ public class IOHelper {
     }
 
     /**
-     * Write the ontology with its blank nodes replaced (see {@link Skolemizer}). It is rendered
-     * as N-Triples into a temporary file next to the output, which the skolemizer reads twice;
+     * Write the ontology with its blank nodes replaced (see {@link Skolemizer}). Its triples are
+     * rendered once and passed to the skolemizer, which writes those without blank nodes at once;
      * so only the triples involving blank nodes are held in memory, not the whole document.
      */
     private static void skolemize(OWLOntology ontology, OWLDocumentFormat format,
             RDFFormat rdfFormat, Skolemizer skolemizer, OutputStream file, File outputFile)
             throws IOException {
-        File dir = outputFile.getAbsoluteFile().getParentFile();
-        Path rendered = Files.createTempFile(dir.toPath(), ".skolemize-", ".nt");
-        try {
-            try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(rendered))) {
-                NTriplesDocumentFormat nt = new NTriplesDocumentFormat();
-                if (format instanceof RDFDocumentFormat) {
-                    nt.setAddMissingTypes(((RDFDocumentFormat) format).isAddMissingTypes());
-                }
-                render(ontology, nt, out, outputFile);
-            }
-            Map<String, String> namespaces = new LinkedHashMap<>();
-            if (format instanceof PrefixDocumentFormat) {
-                ((PrefixDocumentFormat) format).getPrefixName2PrefixMap().forEach(
-                        (prefix, namespace) -> namespaces.put(
-                                prefix.endsWith(":") ? prefix.substring(0, prefix.length() - 1)
-                                        : prefix,
-                                namespace));
-            }
-            if (format instanceof NTriplesDocumentFormat) {
-                try (NTriplesCleanupStream cleanup = new NTriplesCleanupStream(file)) {
-                    skolemizer.skolemize(rendered, cleanup, rdfFormat, namespaces);
-                }
-            } else {
-                skolemizer.skolemize(rendered, file, rdfFormat, namespaces);
-            }
-        } finally {
-            Files.deleteIfExists(rendered);
+        NTriplesDocumentFormat nt = new NTriplesDocumentFormat();
+        if (format instanceof RDFDocumentFormat) {
+            nt.setAddMissingTypes(((RDFDocumentFormat) format).isAddMissingTypes());
         }
+        Map<String, String> namespaces = new LinkedHashMap<>();
+        if (format instanceof PrefixDocumentFormat) {
+            ((PrefixDocumentFormat) format).getPrefixName2PrefixMap().forEach(
+                    (prefix, namespace) -> namespaces.put(
+                            prefix.endsWith(":") ? prefix.substring(0, prefix.length() - 1)
+                                    : prefix,
+                            namespace));
+        }
+        if (format instanceof NTriplesDocumentFormat) {
+            try (NTriplesCleanupStream cleanup = new NTriplesCleanupStream(file)) {
+                renderSkolemized(ontology, nt, skolemizer.handler(
+                        Rio.createWriter(rdfFormat, cleanup), namespaces), outputFile);
+            }
+        } else {
+            renderSkolemized(ontology, nt, skolemizer.handler(
+                    Rio.createWriter(rdfFormat, file), namespaces), outputFile);
+        }
+    }
+
+    /**
+     * Render the ontology's triples into the handler, then let it write the replaced ones, after
+     * the renderer has let go of the triples it rendered. A RioStorer with a handler writes
+     * nothing to the stream it is given.
+     */
+    private static void renderSkolemized(OWLOntology ontology, NTriplesDocumentFormat format,
+            Skolemizer.Handler handler, File outputFile) throws IOException {
+        try {
+            new RioStorer(new NTriplesDocumentFormatFactory(), handler).storeOntology(ontology,
+                    new StreamDocumentTarget(OutputStream.nullOutputStream()), format);
+        } catch (OWLOntologyStorageException e) {
+            throw new IOException("Failed to save ontology: " + outputFile, e);
+        }
+        handler.finish();
     }
 
     /**

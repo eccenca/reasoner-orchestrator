@@ -12,6 +12,7 @@ import java.io.FileNotFoundException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static com.eccenca.reasoner.CliTestSupport.CHAIN_TTL;
 import static com.eccenca.reasoner.CliTestSupport.NS;
@@ -396,6 +397,15 @@ class ReasonCommandTest {
     assertTrue(first.contains("<http://www.w3.org/2002/07/owl#inverseOf> <" + NS + "studentOf>"),
         first);
     assertEquals(first, second, "the same output must get the same IRIs");
+  }
+
+  @Test
+  void run_skolemize_writesOnlyTheOutputFile() throws Exception {
+    Path out = reasonInverse("only", "--skolemize");
+    try (var files = Files.list(out.getParent())) {
+      assertEquals(Set.of("inverse.ttl", "only.nt"),
+          files.map(f -> f.getFileName().toString()).collect(Collectors.toSet()));
+    }
   }
 
   @Test
