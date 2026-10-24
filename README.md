@@ -291,7 +291,7 @@ N-Triples, 1.8 million inferred class assertions, `--include-indirect` and `--re
   the same time (5,000 individuals: 2 s, 40,000: 6 s). When the individuals are linked by
   properties in an ontology with existential restrictions, `jfact` is several times faster: with
   the pizza ontology and pizzas linked to their toppings, `reason` with class assertions takes
-  1.2 s for 100 pizzas with `hermit`, 5 s for 800, 24 s for 4,000 and 2.4 minutes for 20,000;
+  1.1 s for 100 pizzas with `hermit`, 3.4 s for 800, 15 s for 4,000 and 81 s for 20,000;
   `jfact` takes 1.4 s for 800, 4 s for 4,000 and 15 s for 20,000, where `elk` takes 9 s; all three
   give the same output. Use `elk` for large instance data if the ontology is
   within OWL 2 EL, otherwise `jfact`, or `hermit` for reasoning that JFact lacks (see above).

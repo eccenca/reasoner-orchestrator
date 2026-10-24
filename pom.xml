@@ -24,7 +24,7 @@
     <!-- Dependency versions -->
     <owlapi.version>5.5.1</owlapi.version>
     <elk.version>0.6.0</elk.version>
-    <hermit.version>1.4.6.519-eccenca.5</hermit.version>
+    <hermit.version>1.4.6.519-eccenca.6</hermit.version>
     <!-- A fork of JFact with fixes, from the lib repository (see <repositories>) -->
     <jfact.version>5.0.4-eccenca.8</jfact.version>
     <owlexplanation.version>5.0.1</owlexplanation.version>
@@ -46,7 +46,7 @@
   </properties>
 
   <!-- Libraries that are not on Maven Central, in the Maven repository layout: JFact
-       5.0.4-eccenca.8, a fork of JFact 5.0.3 with fixes, and HermiT 1.4.6.519-eccenca.5, a fork
+       5.0.4-eccenca.8, a fork of JFact 5.0.3 with fixes, and HermiT 1.4.6.519-eccenca.6, a fork
        of HermiT 1.4.5.519 with fixes. See lib/README.md. -->
   <repositories>
     <repository>
