@@ -267,10 +267,9 @@ inverse properties or disjointness of three or more classes are written to RDF w
   datatype reasoning (e.g. with `owl:rational`) give no inferences or inconsistencies (12 of the
   263 OWL 2 conformance tests for JFact fail this way). It takes `rdf:XMLLiteral` values that differ
   only in formatting for different values, which can make a consistent ontology inconsistent, e.g.
-  with a functional data property. On some ontologies with nominals and classes it can't turn
-  into simple rules (e.g. a class defined both as `p some C` and as `p only D`), its search can
-  take very long where `hermit` is fast: in one of 244 random test ontologies, a single test took
-  12 s instead of milliseconds. Prefer `hermit` unless JFact is needed, e.g. for large datasets
+  with a functional data property. On 3,000 random test ontologies with nominals, it gives the
+  same answers as HermiT, but on a few its search takes very long where `hermit` is fast: 4 of
+  them didn't finish in 20 s, depending on the order of the axioms. Prefer `hermit` unless JFact is needed, e.g. for large datasets
   of individuals linked by properties, where `jfact` is several times faster (see below).
 - `structural`: OWLAPI's built-in structural reasoner (lightweight, no real inference)
 
