@@ -31,6 +31,8 @@
     <slf4j.version>2.0.20</slf4j.version>
     <logback.version>1.6.5</logback.version>
     <commons-io.version>2.22.0</commons-io.version>
+    <!-- Guava comes with OWLAPI (33.0.0-jre); pinned for CVE-2026-102554 -->
+    <guava.version>33.7.2-jre</guava.version>
 
     <!-- Test dependency versions -->
     <junit.version>6.1.3</junit.version>
@@ -61,6 +63,11 @@
         <groupId>org.slf4j</groupId>
         <artifactId>slf4j-api</artifactId>
         <version>${slf4j.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.google.guava</groupId>
+        <artifactId>guava</artifactId>
+        <version>${guava.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
