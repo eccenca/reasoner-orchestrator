@@ -241,7 +241,8 @@ inverse properties or disjointness of three or more classes are written to RDF w
   `lib/README.md`). HermiT 1.4.5.519, the latest release, gives individuals types that aren't
   entailed and misses others, with results that vary between runs, misses same individuals, and
   crashes on a union that simplifies to an empty one (e.g. in `owl:Thing SubClassOf owl:Nothing`).
-  In the W3C OWL 2 conformance tests it gave no wrong answer; on two deliberately hard tests it did
+  With the fixes, it gives the same answers as JFact on 3,000 random test ontologies with nominals
+  and 2,000 with many property axioms, and finishes each within 20 s. In the W3C OWL 2 conformance tests it gave no wrong answer; on two deliberately hard tests it did
   not finish within 10 minutes. Neither `reason` nor `explain` has a time limit, unless one is
   set with `--timeout`.
 - `elk`: ELK, complete for classification and instance checking in OWL 2 EL. It ignores axioms
@@ -267,10 +268,10 @@ inverse properties or disjointness of three or more classes are written to RDF w
   datatype reasoning (e.g. with `owl:rational`) give no inferences or inconsistencies (12 of the
   263 OWL 2 conformance tests for JFact fail this way). It takes `rdf:XMLLiteral` values that differ
   only in formatting for different values, which can make a consistent ontology inconsistent, e.g.
-  with a functional data property. On 3,000 random test ontologies with nominals, it gives the
-  same answers as HermiT, but on a few its search takes very long where `hermit` is fast: 4 of
-  them didn't finish in 20 s, depending on the order of the axioms. Prefer `hermit` unless JFact is needed, e.g. for large datasets
-  of individuals linked by properties, where `jfact` is several times faster (see below).
+  with a functional data property. On 3,000 random test ontologies with nominals and 2,000 with
+  many property axioms, it gives the same answers as HermiT and finishes each within 20 s, in any
+  order of the axioms. Prefer `hermit` unless JFact is needed; on large datasets of individuals
+  linked by properties, `jfact` is a little faster (see below).
 - `structural`: OWLAPI's built-in structural reasoner (lightweight, no real inference)
 
 ### Large ontologies and datasets
@@ -288,12 +289,12 @@ N-Triples, 1.8 million inferred class assertions, `--include-indirect` and `--re
 - How `hermit` and `jfact` scale depends on the ontology. With individuals that only have types,
   spread over the 512 lowest classes of a tree of 1,023 classes, both grow linearly and take about
   the same time (5,000 individuals: 2 s, 40,000: 6 s). When the individuals are linked by
-  properties in an ontology with existential restrictions, `jfact` is several times faster: with
-  the pizza ontology and pizzas linked to their toppings, `reason` with class assertions takes
-  1.0 s for 100 pizzas with `hermit`, 3.1 s for 800, 14 s for 4,000 and 67 s for 20,000;
-  `jfact` takes 1.4 s for 800, 4 s for 4,000 and 15 s for 20,000, where `elk` takes 9 s; all three
-  give the same output. Use `elk` for large instance data if the ontology is
-  within OWL 2 EL, otherwise `jfact`, or `hermit` for reasoning that JFact lacks (see above).
+  properties in an ontology with existential restrictions, both still grow about linearly,
+  `jfact` a little faster: with the pizza ontology and pizzas linked to their toppings, `reason`
+  with class assertions takes 0.8 s for 100 pizzas with `hermit`, 1.6 s for 800, 4.4 s for 4,000
+  and 19 s for 20,000; `jfact` takes 1.5 s for 800, 4 s for 4,000 and 15 s for 20,000, where `elk`
+  takes 9 s; all three give the same output. Use `elk` for large instance data if the ontology is
+  within OWL 2 EL, otherwise `hermit` or `jfact`.
 - `elk_emr` creates a helper class for every class and every object property used in class or
   property axioms, so its memory grows with classes × properties: about 0.7 GB for 5,000 classes
   and 40 properties, where `elk` needs 30 MB.

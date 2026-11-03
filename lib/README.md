@@ -3,15 +3,15 @@
 A Maven repository (standard layout) for libraries that are not on Maven Central. The pom
 declares it as the repository `eccenca-reasoner-lib`.
 
-## JFact 5.0.4-eccenca.9
+## JFact 5.0.4-eccenca.12
 
-`net/sourceforge/owlapi/jfact/5.0.4-eccenca.9/` holds a fork of
+`net/sourceforge/owlapi/jfact/5.0.4-eccenca.12/` holds a fork of
 [JFact](https://github.com/owlcs/jfact) 5.0.3 with fixes for wrong and missing inferences, false
 inconsistencies, run-to-run differences in results and running time, a running time quadratic in
 the number of individuals, and crashes. JFact has had no release since 5.0.3 in
 2017; the fixes are meant to be proposed upstream, and once a release has them, this fork can go.
 
-- Built from the fork's tag `jfact-5.0.4-eccenca.9` (commit f77ad82, branch `develop`), which is
+- Built from the fork's tag `jfact-5.0.4-eccenca.12` (commit 25d0b58, branch `develop`), which is
   owlcs/jfact `version5` at a800202 plus the fixes, each in a commit of its own, and fixes to the
   build. The fork's `CHANGELOG.md` lists the fixes and the upstream issues.
 - The pom is the fork's own, so Maven resolves JFact's dependencies from it, and the SBOM lists
@@ -19,17 +19,19 @@ the number of individuals, and crashes. JFact has had no release since 5.0.3 in
 - The sources jar is the source code of this build. JFact is licensed under the LGPL 2.1, which
   requires the source of a modified version to be available to those who receive it.
 
-## HermiT 1.4.6.519-eccenca.9
+## HermiT 1.4.6.519-eccenca.13
 
-`net/sourceforge/owlapi/org.semanticweb.hermit/1.4.6.519-eccenca.9/` holds a fork of
+`net/sourceforge/owlapi/org.semanticweb.hermit/1.4.6.519-eccenca.13/` holds a fork of
 [HermiT](https://github.com/owlcs/hermit-reasoner) 1.4.5.519 with fixes for wrong and missing types
 and same individuals, results and running times that varied between runs, a crash on unions that
-simplify to an empty one, and its running time with many individuals, also when they are linked by
-properties, with many classes, and with large `DisjointClasses` and `DifferentIndividuals` axioms.
+simplify to an empty one, missed inferences through property chains and property values, and its
+running time with many individuals, also when they are linked by properties, with many classes, with
+large `DisjointClasses` and `DifferentIndividuals` axioms, and with number restrictions on
+individuals.
 Its upstream `master` has a fix of the crash, but no release since 1.4.5.519; the fixes are meant to
 be proposed upstream, and once a release has them, this fork can go.
 
-- Built from the fork's tag `hermit-1.4.6.519-eccenca.9` (commit 44dd3f19, branch `fixes`), which
+- Built from the fork's tag `hermit-1.4.6.519-eccenca.13` (commit 39752149, branch `develop`), which
   is owlcs/hermit-reasoner `master` at df7e00b9 plus the fixes, each in a commit of its own, and a
   fix to the test setup. The fork's `CHANGELOG.md` lists the fixes.
 - The pom is the fork's own. Unlike 1.4.5.519, it depends on `commons-cli` instead of

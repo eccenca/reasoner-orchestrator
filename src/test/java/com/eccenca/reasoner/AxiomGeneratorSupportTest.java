@@ -227,13 +227,12 @@ class AxiomGeneratorSupportTest {
           """,
           df -> df.getOWLSymmetricObjectPropertyAxiom(op(df, "worksWith")),
           OBJECT_PROPERTY_CHARACTERISTICS, HERMIT_JFACT),
-      // JFact does not infer that asymmetry is inherited by sub-properties.
       new Example("ObjectPropertyCharacteristic (asymmetric)", "ObjectPropertyCharacteristic", """
           ObjectProperty: supervises Characteristics: Asymmetric
           ObjectProperty: advises SubPropertyOf: supervises
           """,
           df -> df.getOWLAsymmetricObjectPropertyAxiom(op(df, "advises")),
-          OBJECT_PROPERTY_CHARACTERISTICS, HERMIT),
+          OBJECT_PROPERTY_CHARACTERISTICS, HERMIT_JFACT),
       new Example("ObjectPropertyCharacteristic (reflexive)", "ObjectPropertyCharacteristic", """
           ObjectProperty: relatedTo
           ObjectProperty: knows Characteristics: Reflexive SubPropertyOf: relatedTo

@@ -3,10 +3,10 @@
   <groupId>net.sourceforge.owlapi</groupId>
   <artifactId>jfact</artifactId>
   <versioning>
-    <release>5.0.4-eccenca.9</release>
+    <release>5.0.4-eccenca.12</release>
     <versions>
-      <version>5.0.4-eccenca.9</version>
+      <version>5.0.4-eccenca.12</version>
     </versions>
-    <lastUpdated>20261028165641</lastUpdated>
+    <lastUpdated>20261103225215</lastUpdated>
   </versioning>
 </metadata>
