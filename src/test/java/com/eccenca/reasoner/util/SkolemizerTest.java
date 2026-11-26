@@ -12,6 +12,7 @@ import org.eclipse.rdf4j.model.impl.SimpleValueFactory;
 import org.eclipse.rdf4j.model.util.Models;
 import org.eclipse.rdf4j.rio.RDFFormat;
 import org.eclipse.rdf4j.rio.Rio;
+import org.eclipse.rdf4j.rio.helpers.StatementCollector;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -275,6 +276,28 @@ class SkolemizerTest {
     new Skolemizer(null, null).skolemize(in, out, RDFFormat.NTRIPLES, Map.of());
     long lines = out.toString(StandardCharsets.UTF_8).lines().filter(l -> !l.isBlank()).count();
     assertEquals(4, lines, "the two copies of the restriction collapse into one");
+  }
+
+  @Test
+  void handler_passesTriplesWithoutBlankNodesOnAtOnce_andTheOthersOnFinish() throws Exception {
+    Statement plain = VF.createStatement(VF.createIRI("http://ex.org/plain"),
+        VF.createIRI("http://ex.org/p"), VF.createLiteral("no blank node"));
+    StatementCollector collected = new StatementCollector();
+    Skolemizer.Handler handler = new Skolemizer(null, null).handler(collected, Map.of());
+
+    handler.startRDF();
+    for (Statement st : parse(TWO_RESTRICTIONS)) {
+      handler.handleStatement(st);
+    }
+    handler.handleStatement(plain);
+    handler.endRDF();
+    assertEquals(java.util.List.of(plain), collected.getStatements(),
+        "only the triple without a blank node is written before finish()");
+
+    handler.finish();
+    Model expected = new Skolemizer(null, null).skolemize(parse(TWO_RESTRICTIONS));
+    expected.add(plain);
+    assertEquals(expected, new LinkedHashModel(collected.getStatements()));
   }
 
   @Test

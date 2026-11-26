@@ -23,8 +23,14 @@ Arguments are parsed strictly: an unknown argument, a malformed value (e.g. `--m
 file stops the run with an error instead of falling back to a default. Boolean options can be
 passed bare (`--reduce`, meaning true) or with `true`/`false`.
 
+Every command takes `--timeout <minutes>` (decimals allowed, e.g. `0.5`): if it doesn't finish
+within that time, it stops with an error and exit code `3`, without writing its output. It stops
+the whole process, so the limit holds whatever the reasoner is doing (HermiT and JFact check a time
+limit of their own only at some points, ELK not at all), and also covers loading the input and
+writing the output. Without `--timeout`, or with `0`, there is no limit.
+
 Exit codes: `0` on success, `1` when a command fails (the exception is printed to stderr), `2`
-for a missing or unknown command (usage is printed to stderr).
+for a missing or unknown command (usage is printed to stderr), `3` when `--timeout` stopped it.
 
 ## `reason`
 
@@ -223,9 +229,8 @@ inverse properties or disjointness of three or more classes are written to RDF w
   under a domain you control, e.g. `--skolem-base https://example.org/.well-known/genid/`.
 - With a fixed base, the same expression gets the same IRI in every output unless
   `--skolem-scope` differs, e.g. the IRI of the graph the output is loaded into.
-- Only the triples involving blank nodes are kept in memory: the output is first written to a
-  temporary N-Triples file next to the output file (about the size of the output, deleted
-  afterwards), which is then read twice.
+- Only the triples involving blank nodes are kept in memory: the other triples are written at
+  once, and the replaced ones at the end of the output.
 - The result is lossless RDF but no longer OWL 2 in RDF: the OWL mapping requires blank nodes
   for class expressions, so tools that read the graph as an ontology may misinterpret these
   nodes. Blank nodes are therefore kept unless `--skolemize` is given.
@@ -233,18 +238,24 @@ inverse properties or disjointness of three or more classes are written to RDF w
 ## Available Reasoners
 
 - `hermit`: HermiT, complete for OWL 2 DL. In the W3C OWL 2 conformance tests it gave no wrong
-  answer; on two deliberately hard tests it did not finish within 10 minutes. Neither `reason`
-  nor `explain` has a time limit. HermiT 1.4.5.519 itself crashes on a union whose operands all
-  simplify to `owl:Nothing`, as in an ontology stating that `owl:Thing` is empty
-  (`owl:Thing SubClassOf owl:Nothing`): eccenca-reasoner reports that ontology as inconsistent
-  instead. Any other such union, e.g. `p some (owl:Nothing or (q some owl:Nothing))`, ends the run
-  with an error naming the cause; replace it with `owl:Nothing`, or use `jfact`.
+  answer; on two deliberately hard tests it did not finish within 10 minutes. Neither `reason` nor
+  `explain` has a time limit, unless one is set with `--timeout`. HermiT 1.4.5.519 itself crashes on
+  a union whose operands all simplify to `owl:Nothing`, as in an ontology stating that `owl:Thing`
+  is empty (`owl:Thing SubClassOf owl:Nothing`): eccenca-reasoner reports that ontology as
+  inconsistent instead. Any other such union, e.g. `p some (owl:Nothing or (q some owl:Nothing))`,
+  ends the run with an error naming the cause; replace it with `owl:Nothing`, or use `jfact`.
 - `elk`: ELK, complete for classification and instance checking in OWL 2 EL. It ignores axioms
   it doesn't support, and the log (stderr) lists them by kind ("Potential incompleteness due to
   occurrences of HasKey"): everything outside OWL 2 EL, and within it keys
   (`HasKey`), self restrictions, the bottom properties and clashes between datatype values. It
   only checks class-level entailments (subclasses, equivalent and disjoint classes, class and
-  property assertions, same and different individuals, domains).
+  property assertions, same and different individuals, domains). It compares data values in
+  `DataHasValue` restrictions by their lexical form only, ignoring the datatype and the language
+  tag: `"Paris"@en`, `"Paris"@fr` and `"Paris"` are the same value for it, and so are
+  `"3"^^xsd:integer` and `"3"^^xsd:string`, while `"3"^^xsd:integer` and `"3.0"^^xsd:decimal` are
+  not. With such restrictions it can infer wrong subclass and equivalence axioms or report a
+  consistent ontology as inconsistent ([ELK issue #71](https://github.com/liveontologies/elk-reasoner/issues/71));
+  use `hermit` or `jfact` for them.
 - `elk_emr`: ELK wrapped in the geneontology `ExpressionMaterializingReasoner` (EMR), which
   additionally infers existential restrictions (`C SubClassOf: R some D`) as superclasses. There
   is no separate `--emr` flag; requesting `elk_emr` as the reasoner is what triggers it.

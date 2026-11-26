@@ -9,10 +9,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Added
 
+- Option `--timeout <minutes>` for every command: a command that doesn't finish within the time limit stops with an error and exit code 3, whatever the reasoner is doing. Without it, there is no limit, as before.
 - Option `--local-imports-only` for `reason`, `explain` and `validate-profile`: an import that is neither in the catalog nor a local file is an error, instead of being fetched from its IRI (e.g. from the web), so the input can't make the reasoner send requests to arbitrary addresses.
 
 ### Changed
 
+- `reason` adds the inferred axioms to the output all at once instead of one by one, and with `--exclude-tautologies all` decides class assertions and subclass axioms of named classes without asking HermiT for each: on 200,000 individuals of one class (1.8 million class assertions) `reason` with HermiT took 35 seconds, now 25, and on 40,000 individuals in a tree of classes 22.5 → 19.4 seconds (HermiT) and 8.8 → 5.9 seconds (JFact). The output is the same.
+- `reason` no longer computes the object property hierarchy before generating the axioms, only when a generator asks for it (e.g. `subobjectproperty`): with HermiT and individuals referred to in class expressions, each of its tests covers all individuals, and on 4,000 pizzas linked to their toppings it took a third of the time. The output is the same.
+- `--skolemize` replaces the blank nodes while the output is written, instead of writing a temporary N-Triples file next to the output and reading it twice: it no longer needs disk space beyond the output (for a `.gz` output, the temporary file wasn't compressed), and takes less time: an output of 970,000 triples, 790,000 of them with blank nodes (`elk_emr` with indirect existential restrictions), took 15.1 seconds with `--skolemize`, now 11.4 (9.9 without), and 200,000 individuals of one class with HermiT took 32 seconds, now 27 (25 without). It needs the same memory. The IRIs are the same; the triples with replaced blank nodes now come at the end of the output.
 - `reason --reduce` uses the class hierarchy the reasoning step computed, if the reduce step uses the same reasoner (`elk`, `hermit` or `jfact`) and there are no anonymous superclasses to reduce. It used to classify the input a second time: HermiT on wine and food takes 30–45% less time (food: 6.9 s → 3.8 s), ELK on the Gene Ontology 15%.
 - `reason`: an error of the reasoner while generating axioms ends the run with an error (exit code 1). It used to be logged as a warning, and the output, written as if successful, lacked the axioms of that generator. Only a generator the reasoner doesn't support (e.g. `propertyassertion` with ELK) is still skipped with a warning.
 - `task tool:trivy` and the GitLab CI install Trivy and Task from their release archives, checked against the release's checksums, whose own checksum is pinned. They used to run install scripts from the web, Trivy's from its `main` branch.
@@ -22,6 +26,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Fixed
 
 - `--reasoner hermit` reported a consistent ontology as inconsistent if a nested union simplifies to an empty one, e.g. `A SubClassOf p some (owl:Nothing or (q some owl:Nothing))`, which only makes `A` unsatisfiable: HermiT 1.4.5.519 crashes on it as on an axiom stating that `owl:Thing` is empty, and every such crash was taken for that. Only an ontology that states that `owl:Thing` is empty is now reported as inconsistent; any other such crash ends the run with an error naming the cause.
+- `--reasoner jfact` failed with a `StackOverflowError` on a chain of about 2,000 subclasses or a `DisjointClasses` axiom with about 1,000 classes: JFact recurses once per level of such structures, and the default stack of the JVM's main thread (about 1 MB) overflowed. Commands now run on a thread with a stack of 512 MB, which is only reserved: memory is used only as deep as the stack actually gets.
+- An input with an empty `owl:unionOf` or `owl:intersectionOf` list, which OWL 1 allowed but OWL 2 doesn't, ended with a bare `NullPointerException` ("operands cannot be null or empty") from OWLAPI's parser (owlcs/owlapi#951). It now fails with an error that names the cause and the replacement (`owl:Nothing` for an empty union, `owl:Thing` for an empty intersection).
 - Names of axiom generators, reasoners, modes and options were lower-cased with the JVM's default locale: with a Turkish one, e.g. `-A InverseObjectProperties` was an unknown generator (a dotless "ı"). They are now compared independently of the locale.
 - `--skolemize` failed with a StackOverflowError on long RDF lists, e.g. an `owl:oneOf` with more than about 6,000 elements. The IRIs it generates are unchanged.
 - `--skolemize` could give blank nodes in different reference cycles (e.g. anonymous individuals that refer to each other) the same IRI, so the output stated something the input does not. They now get distinct IRIs. The README now explains that the IRIs of such blank nodes are random.
@@ -34,6 +40,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - When reasoning failed, `reason` didn't dispose of the reasoner.
 - `explain -M inconsistency --reasoner jfact` failed with a `TimeOutException` on all but tiny ontologies, consistent or not: the explanation library's reasoners got a time limit of 0 ms, which HermiT ignores but JFact enforces. There is no time limit now, as for the other modes.
 - Outputs said "Generated by the OWL API (version …)" with the version of eccenca-reasoner instead of OWLAPI's, and ELK gave eccenca-reasoner's name and version as its own (e.g. in error messages): in the jar, they read them from its manifest. They now get their own there.
+
+### Security
+
+- The jar contains Guava 33.7.2-jre, which fixes CVE-2026-102554, instead of 33.0.0-jre, the version OWLAPI depends on.
 
 ## [0.0.3] 2026-10-14
 
