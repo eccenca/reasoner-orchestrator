@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Changed
 
+- Updated libraries: Logback 1.6.8, Jackson 2.23, Commons Lang 3.22.0. Building needs Maven 3.9 or later (for license-maven-plugin 2.10.0); the build fails with a message naming the version otherwise.
 - `reason` adds the inferred axioms to the output all at once instead of one by one, and with `--exclude-tautologies all` decides class assertions and subclass axioms of named classes without asking HermiT for each: on 200,000 individuals of one class (1.8 million class assertions) `reason` with HermiT took 35 seconds, now 25, and on 40,000 individuals in a tree of classes 22.5 → 19.4 seconds (HermiT) and 8.8 → 5.9 seconds (JFact). The output is the same.
 - `reason` no longer computes the object property hierarchy before generating the axioms, only when a generator asks for it (e.g. `subobjectproperty`): with HermiT and individuals referred to in class expressions, each of its tests covers all individuals, and on 4,000 pizzas linked to their toppings it took a third of the time. The output is the same.
 - `--skolemize` replaces the blank nodes while the output is written, instead of writing a temporary N-Triples file next to the output and reading it twice: it no longer needs disk space beyond the output (for a `.gz` output, the temporary file wasn't compressed), and takes less time: an output of 970,000 triples, 790,000 of them with blank nodes (`elk_emr` with indirect existential restrictions), took 15.1 seconds with `--skolemize`, now 11.4 (9.9 without), and 200,000 individuals of one class with HermiT took 32 seconds, now 27 (25 without). It needs the same memory. The IRIs are the same; the triples with replaced blank nodes now come at the end of the output.
@@ -43,7 +44,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Security
 
-- The jar contains Guava 33.7.2-jre, which fixes CVE-2026-102554, instead of 33.0.0-jre, the version OWLAPI depends on.
+- The jar contains Guava 33.8.0-jre, which fixes CVE-2026-102554, instead of 33.0.0-jre, the version OWLAPI depends on.
 
 ## [0.0.3] 2026-10-14
 
