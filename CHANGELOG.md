@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project adheres to [Semantic Versioning](https://semver.org/)
 
+## [Unreleased]
+
+### Changed
+
+- README: the notes on `jfact` name a second kind of inference that JFact 5.0.3 misses, through a domain or range of a property chain's super-property.
+
 ## [0.0.4] 2026-11-27
 
 ### Added
