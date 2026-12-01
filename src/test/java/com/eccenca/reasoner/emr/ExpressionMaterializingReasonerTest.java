@@ -147,4 +147,66 @@ class ExpressionMaterializingReasonerTest {
       }
     }
   }
+
+  /**
+   * An individual whose only direct type in the wrapped reasoner is a helper class ("p some B")
+   * gets the named class above the helper as its direct type; a named class above another direct
+   * type isn't direct.
+   */
+  @Test
+  void getTypes_directTypesAreNamedClassesAboveHelpers() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLClass d = df.getOWLClass(IRI.create(NS + "D"));
+    OWLClass e = df.getOWLClass(IRI.create(NS + "E"));
+    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    org.semanticweb.owlapi.model.OWLNamedIndividual i = df.getOWLNamedIndividual(IRI.create(NS + "i"));
+    org.semanticweb.owlapi.model.OWLNamedIndividual j = df.getOWLNamedIndividual(IRI.create(NS + "j"));
+    org.semanticweb.owlapi.model.OWLNamedIndividual k = df.getOWLNamedIndividual(IRI.create(NS + "k"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(df.getOWLObjectSomeValuesFrom(p, b), d));
+    manager.addAxiom(onto, df.getOWLObjectPropertyAssertionAxiom(p, i, j));
+    manager.addAxiom(onto, df.getOWLClassAssertionAxiom(b, j));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(e, d));
+    manager.addAxiom(onto, df.getOWLObjectPropertyAssertionAxiom(p, k, j));
+    manager.addAxiom(onto, df.getOWLClassAssertionAxiom(e, k));
+
+    ExpressionMaterializingReasoner reasoner =
+        new ExpressionMaterializingReasoner(onto, new ElkReasonerFactory());
+    try {
+      reasoner.materializeExpressions();
+      assertEquals(Set.of(d), reasoner.getTypes(i, true).getFlattened());
+      assertEquals(Set.of(e), reasoner.getTypes(k, true).getFlattened());
+      assertTrue(reasoner.getTypes(k, false).getFlattened().contains(d));
+    } finally {
+      reasoner.dispose();
+    }
+  }
+
+  /** A helper class among the direct subclasses stands for the named classes below it. */
+  @Test
+  void getSubClasses_directSubClassesAreNamedClassesBelowHelpers() throws Exception {
+    OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+    OWLDataFactory df = manager.getOWLDataFactory();
+    OWLOntology onto = manager.createOntology(IRI.create(NS + "onto"));
+    OWLClass a = df.getOWLClass(IRI.create(NS + "A"));
+    OWLClass a1 = df.getOWLClass(IRI.create(NS + "A1"));
+    OWLClass b = df.getOWLClass(IRI.create(NS + "B"));
+    OWLClass d = df.getOWLClass(IRI.create(NS + "D"));
+    OWLObjectProperty p = df.getOWLObjectProperty(IRI.create(NS + "p"));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(df.getOWLObjectSomeValuesFrom(p, b), d));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a, df.getOWLObjectSomeValuesFrom(p, b)));
+    manager.addAxiom(onto, df.getOWLSubClassOfAxiom(a1, a));
+
+    ExpressionMaterializingReasoner reasoner =
+        new ExpressionMaterializingReasoner(onto, new ElkReasonerFactory());
+    try {
+      reasoner.materializeExpressions();
+      assertEquals(Set.of(a), reasoner.getSubClasses(d, true).getFlattened());
+      assertEquals(Set.of(d), reasoner.getSuperClasses(a, true).getFlattened());
+    } finally {
+      reasoner.dispose();
+    }
+  }
 }
