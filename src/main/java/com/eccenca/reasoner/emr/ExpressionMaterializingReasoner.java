@@ -1,9 +1,12 @@
 package com.eccenca.reasoner.emr;
 
 
+import java.util.ArrayDeque;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -376,29 +379,68 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase {
 	}
 
 	/**
-	 * The direct ones among all superclasses (of a class, an individual, a property's domain...):
-	 * those not above another one. With the helper classes left out, the direct superclasses of
-	 * the wrapped reasoner may be helpers only, e.g. "p some X" below a domain of p.
+	 * The direct named classes, from the direct ones of the wrapped reasoner (direct superclasses,
+	 * types, domains... with {@code up}; direct subclasses without): a node with a named class is
+	 * direct; a node of helper classes only, e.g. "p some X" below a domain of p, stands for the
+	 * nearest nodes with named classes above it (below it), which are direct unless they are above
+	 * (below) another direct one. Unlike computing all classes and keeping the lowest (highest),
+	 * this asks the wrapped reasoner for more only where helpers are direct.
 	 */
-	private NodeSet<OWLClass> lowest(NodeSet<OWLClass> superClasses) {
-		Set<OWLClass> above = new HashSet<OWLClass>();
-		for (Node<OWLClass> node : superClasses) {
-			above.addAll(wrappedReasoner.getSuperClasses(node.getRepresentativeElement(), false)
-					.getFlattened());
+	private NodeSet<OWLClass> directWithoutHelpers(NodeSet<OWLClass> direct, boolean up) {
+		Set<Node<OWLClass>> kept = new LinkedHashSet<Node<OWLClass>>();
+		Set<Node<OWLClass>> replacements = new LinkedHashSet<Node<OWLClass>>();
+		Deque<Node<OWLClass>> helperNodes = new ArrayDeque<Node<OWLClass>>();
+		for (Node<OWLClass> node : direct) {
+			Node<OWLClass> named = withoutHelpers(node);
+			if (named.getSize() > 0) {
+				kept.add(named);
+			} else {
+				helperNodes.add(node);
+			}
 		}
-		return new OWLClassNodeSet(
-				superClasses.nodes().filter(node -> !above.contains(node.getRepresentativeElement())));
+		if (helperNodes.isEmpty()) {
+			return new OWLClassNodeSet(kept);
+		}
+		Set<OWLClass> visited = new HashSet<OWLClass>();
+		while (!helperNodes.isEmpty()) {
+			OWLClass helper = helperNodes.poll().getRepresentativeElement();
+			if (!visited.add(helper)) {
+				continue;
+			}
+			NodeSet<OWLClass> next = up ? wrappedReasoner.getSuperClasses(helper, true)
+					: wrappedReasoner.getSubClasses(helper, true);
+			for (Node<OWLClass> node : next) {
+				Node<OWLClass> named = withoutHelpers(node);
+				if (named.getSize() > 0) {
+					replacements.add(named);
+				} else {
+					helperNodes.add(node);
+				}
+			}
+		}
+		// the direct nodes of the wrapped reasoner are not above (below) each other, so only a
+		// replacement can be above (below) another direct node
+		Set<OWLClass> beyond = new HashSet<OWLClass>();
+		for (Node<OWLClass> node : kept) {
+			beyond.addAll(beyond(node, up));
+		}
+		for (Node<OWLClass> node : replacements) {
+			beyond.addAll(beyond(node, up));
+		}
+		Set<Node<OWLClass>> result = new LinkedHashSet<Node<OWLClass>>(kept);
+		for (Node<OWLClass> node : replacements) {
+			if (!beyond.contains(node.getRepresentativeElement())) {
+				result.add(node);
+			}
+		}
+		return new OWLClassNodeSet(result);
 	}
 
-	/** The direct ones among all subclasses: those not below another one. */
-	private NodeSet<OWLClass> highest(NodeSet<OWLClass> subClasses) {
-		Set<OWLClass> below = new HashSet<OWLClass>();
-		for (Node<OWLClass> node : subClasses) {
-			below.addAll(wrappedReasoner.getSubClasses(node.getRepresentativeElement(), false)
-					.getFlattened());
-		}
-		return new OWLClassNodeSet(
-				subClasses.nodes().filter(node -> !below.contains(node.getRepresentativeElement())));
+	/** The classes strictly above (below) those of the node. */
+	private Set<OWLClass> beyond(Node<OWLClass> node, boolean up) {
+		OWLClass c = node.getRepresentativeElement();
+		return (up ? wrappedReasoner.getSuperClasses(c, false)
+				: wrappedReasoner.getSubClasses(c, false)).getFlattened();
 	}
 
 	public Node<OWLClass> getTopClassNode() {
@@ -416,8 +458,8 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase {
 		if (cxMap.isEmpty()) {
 			return wrappedReasoner.getSubClasses(ce, direct);
 		}
-		NodeSet<OWLClass> all = withoutHelpers(wrappedReasoner.getSubClasses(ce, false));
-		return direct ? highest(all) : all;
+		return direct ? directWithoutHelpers(wrappedReasoner.getSubClasses(ce, true), false)
+				: withoutHelpers(wrappedReasoner.getSubClasses(ce, false));
 	}
 
 	public NodeSet<OWLClass> getSuperClasses(OWLClassExpression ce,
@@ -427,8 +469,8 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase {
 		if (cxMap.isEmpty()) {
 			return wrappedReasoner.getSuperClasses(ce, direct);
 		}
-		NodeSet<OWLClass> all = withoutHelpers(wrappedReasoner.getSuperClasses(ce, false));
-		return direct ? lowest(all) : all;
+		return direct ? directWithoutHelpers(wrappedReasoner.getSuperClasses(ce, true), true)
+				: withoutHelpers(wrappedReasoner.getSuperClasses(ce, false));
 	}
 
 	public Node<OWLClass> getEquivalentClasses(OWLClassExpression ce)
@@ -494,8 +536,8 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase {
 		if (cxMap.isEmpty()) {
 			return wrappedReasoner.getObjectPropertyDomains(pe, direct);
 		}
-		NodeSet<OWLClass> all = withoutHelpers(wrappedReasoner.getObjectPropertyDomains(pe, false));
-		return direct ? lowest(all) : all;
+		return direct ? directWithoutHelpers(wrappedReasoner.getObjectPropertyDomains(pe, true), true)
+				: withoutHelpers(wrappedReasoner.getObjectPropertyDomains(pe, false));
 	}
 
 	public NodeSet<OWLClass> getObjectPropertyRanges(
@@ -505,8 +547,8 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase {
 		if (cxMap.isEmpty()) {
 			return wrappedReasoner.getObjectPropertyRanges(pe, direct);
 		}
-		NodeSet<OWLClass> all = withoutHelpers(wrappedReasoner.getObjectPropertyRanges(pe, false));
-		return direct ? lowest(all) : all;
+		return direct ? directWithoutHelpers(wrappedReasoner.getObjectPropertyRanges(pe, true), true)
+				: withoutHelpers(wrappedReasoner.getObjectPropertyRanges(pe, false));
 	}
 
 	public Node<OWLDataProperty> getTopDataPropertyNode() {
@@ -551,8 +593,8 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase {
 		if (cxMap.isEmpty()) {
 			return wrappedReasoner.getDataPropertyDomains(pe, direct);
 		}
-		NodeSet<OWLClass> all = withoutHelpers(wrappedReasoner.getDataPropertyDomains(pe, false));
-		return direct ? lowest(all) : all;
+		return direct ? directWithoutHelpers(wrappedReasoner.getDataPropertyDomains(pe, true), true)
+				: withoutHelpers(wrappedReasoner.getDataPropertyDomains(pe, false));
 	}
 
 	public NodeSet<OWLClass> getTypes(OWLNamedIndividual ind, boolean direct)
@@ -561,8 +603,8 @@ public class ExpressionMaterializingReasoner extends OWLReasonerBase {
 		if (cxMap.isEmpty()) {
 			return wrappedReasoner.getTypes(ind, direct);
 		}
-		NodeSet<OWLClass> all = withoutHelpers(wrappedReasoner.getTypes(ind, false));
-		return direct ? lowest(all) : all;
+		return direct ? directWithoutHelpers(wrappedReasoner.getTypes(ind, true), true)
+				: withoutHelpers(wrappedReasoner.getTypes(ind, false));
 	}
 
 	public NodeSet<OWLNamedIndividual> getInstances(OWLClassExpression ce,
