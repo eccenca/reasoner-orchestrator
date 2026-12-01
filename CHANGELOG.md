@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Changed
 
+- `--reasoner elk_emr` computes direct types, superclasses, subclasses, domains and ranges from the direct ones of ELK instead of from all of them: it used to take all types of an individual (all superclasses of a class...), leave out its helper classes and then keep those not above another one, asking ELK for all superclasses of each. Now only a direct helper class is replaced by the nearest named classes above (below) it. Direct measurement on 20,000 pizzas (types, class hierarchy, superclass expressions): 2.9 instead of 3.9 seconds, the types of all individuals 1.5 instead of 2.6. The results are the same.
 - README: the notes on `jfact` name a second kind of inference that JFact 5.0.3 misses, through a domain or range of a property chain's super-property.
 
 ## [0.0.4] 2026-11-27
