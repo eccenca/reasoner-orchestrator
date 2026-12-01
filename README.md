@@ -256,9 +256,12 @@ inverse properties or disjointness of three or more classes are written to RDF w
   not. With such restrictions it can infer wrong subclass and equivalence axioms or report a
   consistent ontology as inconsistent ([ELK issue #71](https://github.com/liveontologies/elk-reasoner/issues/71));
   use `hermit` or `jfact` for them.
-- `elk_emr`: ELK wrapped in the geneontology `ExpressionMaterializingReasoner` (EMR), which
-  additionally infers existential restrictions (`C SubClassOf: R some D`) as superclasses. There
-  is no separate `--emr` flag; requesting `elk_emr` as the reasoner is what triggers it.
+- `elk_emr`: ELK wrapped in an `ExpressionMaterializingReasoner` (EMR), which additionally infers
+  existential restrictions (`C SubClassOf: R some D`) as superclasses. There is no separate
+  `--emr` flag; requesting `elk_emr` as the reasoner is what triggers it. The EMR is adapted from
+  the geneontology one that ROBOT uses, which gives the same restrictions but also returns its
+  helper classes (one per property and filler) as types and superclasses, in place of some of the
+  real direct ones; eccenca-reasoner's leaves them out.
 - `jfact`: JFact. Its classification can miss subsumptions that HermiT finds: e.g. with a
   disjointness between complex class expressions, JFact 5.0.3 (the latest release) confirms
   `giraffe SubClassOf vegetarian` when asked directly, but leaves it out of the class hierarchy
