@@ -23,10 +23,11 @@
 
     <!-- Dependency versions -->
     <owlapi.version>5.5.1</owlapi.version>
-    <elk.version>0.6.0</elk.version>
-    <hermit.version>1.4.6.519-eccenca.13</hermit.version>
+    <!-- A fork of ELK with fixes, from the lib repository (see <repositories>) -->
+    <elk.version>0.6.1-eccenca.1</elk.version>
+    <hermit.version>1.4.6.519-eccenca.14</hermit.version>
     <!-- A fork of JFact with fixes, from the lib repository (see <repositories>) -->
-    <jfact.version>5.0.4-eccenca.12</jfact.version>
+    <jfact.version>5.0.4-eccenca.14</jfact.version>
     <owlexplanation.version>5.0.1</owlexplanation.version>
     <slf4j.version>2.0.20</slf4j.version>
     <logback.version>1.6.5</logback.version>
@@ -48,8 +49,9 @@
   </properties>
 
   <!-- Libraries that are not on Maven Central, in the Maven repository layout: JFact
-       5.0.4-eccenca.12, a fork of JFact 5.0.3 with fixes, and HermiT 1.4.6.519-eccenca.13, a fork
-       of HermiT 1.4.5.519 with fixes. See lib/README.md. -->
+       5.0.4-eccenca.14, a fork of JFact 5.0.3 with fixes, HermiT 1.4.6.519-eccenca.14, a fork of
+       HermiT 1.4.5.519 with fixes, and ELK 0.6.1-eccenca.1, a fork of ELK 0.6.0 with fixes. See
+       lib/README.md. -->
   <repositories>
     <repository>
       <id>eccenca-reasoner-lib</id>
@@ -80,42 +82,14 @@
       <version>${owlapi.version}</version>
     </dependency>
 
-    <!-- ELK Reasoner (OWLAPI 5 compatible) -->
+    <!-- ELK Reasoner (OWLAPI 5 compatible), a fork with fixes, as ELK's OWL API library: the
+         classes of all ELK modules in one jar (lib/README.md). Its pom declares OWLAPI as
+         provided, so ours is used. -->
     <dependency>
       <groupId>io.github.liveontologies</groupId>
-      <artifactId>elk-owlapi</artifactId>
+      <artifactId>elk-owlapi-library</artifactId>
       <version>${elk.version}</version>
-      <exclusions>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-apibinding</artifactId>
-          </exclusion>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-api</artifactId>
-          </exclusion>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-impl</artifactId>
-          </exclusion>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-parsers</artifactId>
-          </exclusion>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-tools</artifactId>
-          </exclusion>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-oboformat</artifactId>
-          </exclusion>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-rio</artifactId>
-          </exclusion>
-      </exclusions>
-  </dependency>
+    </dependency>
 
     <!-- HermiT Reasoner (OWLAPI 5 compatible), a fork with fixes (lib/README.md) -->
     <dependency>

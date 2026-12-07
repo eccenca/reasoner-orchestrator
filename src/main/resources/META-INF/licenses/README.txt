@@ -16,11 +16,15 @@ This directory has the texts of the licenses:
   automaton.txt     dk.brics.automaton (BSD)
   rdf4j.txt         RDF4J (Eclipse Distribution License 1.0, a BSD 3-Clause License)
 
-The libraries under the LGPL are unmodified, except JFact 5.0.4-eccenca.12, which is JFact 5.0.3
+The libraries under the LGPL are unmodified, except JFact 5.0.4-eccenca.14, which is JFact 5.0.3
 with changes by eccenca GmbH: fixes of wrong and missing inferences, of crashes and of its running
-time with many individuals; and HermiT 1.4.6.519-eccenca.13, which is HermiT 1.4.5.519 with changes
+time with many individuals; and HermiT 1.4.6.519-eccenca.14, which is HermiT 1.4.5.519 with changes
 by eccenca GmbH: fixes of wrong and missing types and same individuals, of a crash, and of its
-running time with many individuals. The source code of the unmodified ones is on Maven Central
+running time with many individuals and with large ontologies. ELK 0.6.1-eccenca.1 (the elk-*
+libraries, under the Apache License 2.0) is ELK 0.6.0 with changes by eccenca GmbH: fixes of
+missing types and a crash with individuals in class expressions and of missing sub- and
+superclasses of class expressions, and faster classification with transitive properties and
+property chains. The source code of the unmodified ones is on Maven Central
 (https://repo.maven.apache.org/maven2/), as the -sources.jar of the group, artifact and version
 that THIRD-PARTY.txt gives for them. The classes of the libraries
 are in this jar under their original names, so a modified version of a library can replace them
