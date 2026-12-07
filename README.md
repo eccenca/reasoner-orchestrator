@@ -242,10 +242,16 @@ inverse properties or disjointness of three or more classes are written to RDF w
   entailed and misses others, with results that vary between runs, misses same individuals, and
   crashes on a union that simplifies to an empty one (e.g. in `owl:Thing SubClassOf owl:Nothing`).
   With the fixes, it gives the same answers as JFact on 3,000 random test ontologies with nominals
-  and 2,000 with many property axioms, and finishes each within 20 s. In the W3C OWL 2 conformance tests it gave no wrong answer; on two deliberately hard tests it did
+  and 2,000 with many property axioms, and finishes each within 20 s. It classifies ontologies
+  without disjunctions (Horn ontologies) by saturation instead of one test per class, e.g. the
+  GALEN medical ontology in 23 s instead of not within an hour. In the W3C OWL 2 conformance tests it gave no wrong answer; on two deliberately hard tests it did
   not finish within 10 minutes. Neither `reason` nor `explain` has a time limit, unless one is
   set with `--timeout`.
-- `elk`: ELK, complete for classification and instance checking in OWL 2 EL. It ignores axioms
+- `elk`: ELK, complete for classification and instance checking in OWL 2 EL, from a fork of ELK
+  0.6.0 with fixes (see `lib/README.md`). ELK 0.6.0, the latest release, misses a type of an
+  individual when a class is equivalent to it (`C EquivalentTo {a}`) and fails when `owl:Thing` is
+  (e.g. `owl:Thing SubClassOf {a}`); the fork also classifies ontologies with transitive properties
+  and property chains faster (FMA and UBERON: 44 instead of 158 s), with the same results. It ignores axioms
   it doesn't support, and the log (stderr) lists them by kind ("Potential incompleteness due to
   occurrences of HasKey"): everything outside OWL 2 EL, and within it keys
   (`HasKey`), self restrictions, the bottom properties and clashes between datatype values. It
