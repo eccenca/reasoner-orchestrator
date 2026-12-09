@@ -395,6 +395,21 @@ and replace both together.
 The SBOM lacks the licenses of a few libraries, whose poms don't name one or which CycloneDX can't
 read; `META-INF/THIRD-PARTY.txt` in the jar has them all.
 
+This is the only vulnerability scan of the reasoners, and it is meant to be: the repositories of
+the forks ([JFact](https://github.com/eccenca/jfact),
+[HermiT](https://github.com/eccenca/hermit-reasoner),
+[ELK](https://github.com/eccenca/elk-reasoner)) deliberately have none. What they declare in their
+poms is not what is shipped, because `dependencyManagement` here replaces it: their trees carry
+Jackson 2.16.1 and 2.13.5 and Guava 33.0.0-jre, with several vulnerabilities rated high, while the
+jar bundles Jackson 2.23.0 and Guava 33.8.0-jre. A scan of a fork would report those versions,
+which never reach a container, and the findings would have to be suppressed one by one. The scan
+here covers the forks themselves, their own libraries (trove4j, automaton, commons-cli, which no
+other project brings) and everything else in the jar, at the versions that are actually shipped.
+
+The gap this leaves: a project that resolves a fork straight from the GitHub package registry and
+manages no dependency versions of its own gets the vulnerable defaults, unwarned. The fix for that
+would be to pin the versions in the forks, not to scan them.
+
 ## Licenses of the bundled libraries
 
 The jar bundles libraries under the Apache License, the LGPL (HermiT, JFact, owlexplanation and

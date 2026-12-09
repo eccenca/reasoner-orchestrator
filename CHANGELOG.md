@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Changed
+
+- `README.md` says why the repositories of the reasoner forks have no vulnerability scan of their own: their poms declare versions that `dependencyManagement` here replaces, so a scan there would report findings that never reach a shipped jar. The scan of the jar and the SBOM covers the forks and their libraries at the versions that are shipped.
+
 ### Fixed
 
 - `META-INF/licenses/README.txt` in the jar says where the source code of the modified JFact, HermiT and ELK is, as the LGPL requires for JFact and HermiT: a link to the GitHub release of each version in the jar (e.g. <https://github.com/eccenca/jfact/releases/tag/jfact-5.0.4-eccenca.15>). It only named Maven Central, which has the source of the unmodified libraries. Its versions of the forks now come from the pom, so they can't fall behind an update.
