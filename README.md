@@ -341,8 +341,9 @@ Maven 3.10 and later warn once per server that it is "using credentials of serve
 'github-...' ... although no repository or mirror with this id is declared in settings": the
 repositories are declared in `pom.xml`, not in the settings file. Adding
 `<repositoryOrigins>https://maven.pkg.github.com</repositoryOrigins>` to each server silences it,
-but only for Maven 3.10 and later; `ci-settings.xml` leaves it out because the pipeline runs
-Maven 3.9.
+but only for Maven 3.10 and later; `ci-settings.xml` leaves it out because it has to work with
+the Maven of the runner image as well, which is older. The warning is harmless: the credentials
+are used for the repositories that `pom.xml` declares.
 
 The sources of the forks are at <https://github.com/eccenca/jfact>,
 <https://github.com/eccenca/hermit-reasoner> and <https://github.com/eccenca/elk-reasoner>; each

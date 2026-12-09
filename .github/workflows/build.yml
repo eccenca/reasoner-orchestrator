@@ -1,6 +1,10 @@
 ---
 name: build
 
+permissions:
+  contents: read
+  packages: read
+
 on:
   push:
     branches: [develop]
@@ -10,13 +14,18 @@ on:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # only pull request builds are superseded: a release waits for the build of its commit
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
 
   check:
     name: Build and test
     runs-on: ubuntu-latest
+    env:
+      MAVEN_ARGS: --batch-mode --no-transfer-progress --errors --settings ci-settings.xml
+      GITHUB_PACKAGES_USER: ${{ github.actor }}
+      GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
 
       # the version comes from the git tags (.mvn/maven-git-versioning-extension.xml)
@@ -32,24 +41,31 @@ jobs:
 
       - uses: arduino/setup-task@v3
         with:
-          version: 3.x
+          version: 3.52.0
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       # the reasoner forks come from the GitHub package registry, which serves nothing
       # anonymously; the token of this workflow may read the packages of the organisation
+      # the trivy binary and its vulnerability database are expensive to fetch every run, and
+      # anonymous pulls of the database are rate limited
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .bin
+            .trivy-cache
+          key: trivy-${{ runner.os }}
+
       - name: Build, test and scan
         run: task check
-        env:
-          MAVEN_ARGS: --batch-mode --no-transfer-progress --errors --settings ci-settings.xml
-          GITHUB_PACKAGES_USER: ${{ github.actor }}
-          GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Name the artifact
+        if: always()
         id: name
         run: |
           echo "artifact=reasoner-orchestrator-$(task version)-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Upload the jar and the SBOM
+        if: always() && hashFiles('target/reasoner-orchestrator.jar') != ''
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.name.outputs.artifact }}
