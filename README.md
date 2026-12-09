@@ -1,4 +1,4 @@
-# Eccenca Reasoner Tool
+# Reasoner Orchestrator
 
 A lightweight JAR for OWL reasoning (with EMR support) and explanation, using OWLAPI 5.
 No CLI framework - just `java -jar` with hand-parsed arguments and sub-commands.
@@ -8,14 +8,14 @@ No CLI framework - just `java -jar` with hand-parsed arguments and sub-commands.
 The first token selects the operation (`reason`, `explain`, or `validate-profile`):
 
 ```
-java -jar eccenca-reasoner.jar reason  --input <file> [--reasoner <name>] [options] --output <file>
-java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <mode>] [options] --explanation <file.md>
-java -jar eccenca-reasoner.jar validate-profile --input <file> [--catalog <file>] [--profile <name>]
-java -jar eccenca-reasoner.jar --version
+java -jar reasoner-orchestrator.jar reason  --input <file> [--reasoner <name>] [options] --output <file>
+java -jar reasoner-orchestrator.jar explain --input <file> [--reasoner <name>] [-M <mode>] [options] --explanation <file.md>
+java -jar reasoner-orchestrator.jar validate-profile --input <file> [--catalog <file>] [--profile <name>]
+java -jar reasoner-orchestrator.jar --version
 ```
 
 > **Backwards compatibility:** the old style with a leading `--reason` marker flag
-> (`java -jar eccenca-reasoner.jar --reason --input ...`) still works. If the first token is a
+> (`java -jar reasoner-orchestrator.jar --reason --input ...`) still works. If the first token is a
 > flag rather than a sub-command, the whole invocation is treated as a `reason` call.
 
 Arguments are parsed strictly: an unknown argument, a malformed value (e.g. `--max abc`,
@@ -51,7 +51,7 @@ where several axioms share an expression (e.g. the restrictions `elk_emr` infers
 triple store removing or changing one axiom's triples doesn't affect another axiom.
 
 ```
-java -jar eccenca-reasoner.jar reason --input <file> --reasoner <name> [options] --output <file>
+java -jar reasoner-orchestrator.jar reason --input <file> --reasoner <name> [options] --output <file>
 ```
 
 ### Options
@@ -103,7 +103,7 @@ inconsistency are listed at the top level. Each entity is a link to its IRI, nam
 Markdown would interpret are escaped, and line breaks become spaces, so each axiom is one line.
 
 ```
-java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <mode>] [--axiom <expr>] [--max <n>] --explanation <file.md>
+java -jar reasoner-orchestrator.jar explain --input <file> [--reasoner <name>] [-M <mode>] [--axiom <expr>] [--max <n>] --explanation <file.md>
 ```
 
 ### Options
@@ -140,19 +140,19 @@ java -jar eccenca-reasoner.jar explain --input <file> [--reasoner <name>] [-M <m
 
 ```
 # Why is each class unsatisfiable?
-java -jar eccenca-reasoner.jar explain --input onto.owl --reasoner hermit \
+java -jar reasoner-orchestrator.jar explain --input onto.owl --reasoner hermit \
   -M unsatisfiability --explanation unsat.md
 
 # Why is the ontology inconsistent?
-java -jar eccenca-reasoner.jar explain --input onto.owl --reasoner hermit \
+java -jar reasoner-orchestrator.jar explain --input onto.owl --reasoner hermit \
   -M inconsistency --explanation incon.md
 
 # Why does the ontology entail a specific axiom (up to 3 justifications)?
-java -jar eccenca-reasoner.jar explain --input onto.owl --reasoner hermit \
+java -jar reasoner-orchestrator.jar explain --input onto.owl --reasoner hermit \
   -M entailment --axiom "Cat SubClassOf: Animal" --max 3 --explanation ent.md
 
 # Also save the justification axioms themselves as a small standalone ontology
-java -jar eccenca-reasoner.jar explain --input onto.owl --reasoner hermit \
+java -jar reasoner-orchestrator.jar explain --input onto.owl --reasoner hermit \
   -M inconsistency --explanation incon.md --output incon.nt --format nt
 ```
 
@@ -182,7 +182,7 @@ conformance tests, the check corrects 25 of the 27 such tests; the one DL test w
 ontology header (WebOnt-I5.5-005, from OWL 1) is now reported as Full only.
 
 ```
-java -jar eccenca-reasoner.jar validate-profile --input <file> [--catalog <file>] [--profile <name>]
+java -jar reasoner-orchestrator.jar validate-profile --input <file> [--catalog <file>] [--profile <name>]
 ```
 
 ### Options
@@ -203,10 +203,10 @@ profiles. Exit code is `0` whenever validation ran, regardless of the result; a 
 
 ```
 # Which profiles does the ontology conform to?
-java -jar eccenca-reasoner.jar validate-profile --input onto.owl
+java -jar reasoner-orchestrator.jar validate-profile --input onto.owl
 
 # Does it conform to OWL 2 EL specifically?
-java -jar eccenca-reasoner.jar validate-profile --input onto.owl --profile EL
+java -jar reasoner-orchestrator.jar validate-profile --input onto.owl --profile EL
 ```
 
 ## Replacing blank nodes
@@ -268,7 +268,7 @@ inverse properties or disjointness of three or more classes are written to RDF w
   `--emr` flag; requesting `elk_emr` as the reasoner is what triggers it. The EMR is adapted from
   the geneontology one that ROBOT uses, which gives the same restrictions but also returns its
   helper classes (one per property and filler) as types and superclasses, in place of some of the
-  real direct ones; eccenca-reasoner's leaves them out.
+  real direct ones; reasoner-orchestrator's leaves them out.
 - `jfact`: JFact, from a fork of JFact 5.0.3 with fixes
   (`net.sourceforge.owlapi:jfact:5.0.4-eccenca.15`). JFact 5.0.3, the
   latest release, misses subsumptions and equivalences, infers wrong subsumptions with datatype
@@ -313,13 +313,13 @@ N-Triples, 1.8 million inferred class assertions, `--include-indirect` and `--re
 ## Example Usage
 
 ```
-java -jar eccenca-reasoner.jar reason --input ontology.owl --reasoner elk \
+java -jar reasoner-orchestrator.jar reason --input ontology.owl --reasoner elk \
   --axiom-generators "subclass disjointclasses" --output reasoned.owl
 
-java -jar eccenca-reasoner.jar reason --input ontology.owl --reasoner elk_emr \
+java -jar reasoner-orchestrator.jar reason --input ontology.owl --reasoner elk_emr \
   --output reasoned-emr.owl
 
-java -jar eccenca-reasoner.jar reason --input ontology.owl --reasoner hermit \
+java -jar reasoner-orchestrator.jar reason --input ontology.owl --reasoner hermit \
   --output reduced.owl --reduce
 ```
 
@@ -333,8 +333,9 @@ token with the `read:packages` scope, whoever runs it:
   user name and a [personal access token](https://github.com/settings/tokens) that has
   `read:packages`. The server ids have to be those of the `<repositories>` in `pom.xml`:
   `github-elk-reasoner`, `github-hermit-reasoner` and `github-jfact`.
-- The pipeline passes `ci-settings.xml` to Maven (`MAVEN_ARGS` in `.gitlab-ci.yml`), which reads
-  the masked CI/CD variables `GITHUB_PACKAGES_USER` and `GITHUB_PACKAGES_TOKEN`.
+- The workflows pass `ci-settings.xml` to Maven (`MAVEN_ARGS` in `.github/workflows/`) and fill
+  `GITHUB_PACKAGES_USER` and `GITHUB_PACKAGES_TOKEN` from `github.actor` and the run's
+  `GITHUB_TOKEN`, which may read the packages of the organisation. Nothing to configure.
 
 Maven 3.10 and later warn once per server that it is "using credentials of server
 'github-...' ... although no repository or mirror with this id is declared in settings": the
@@ -361,13 +362,14 @@ form `v0.0.1`:
 | detached commit `abc1234`, after tag `v0.0.1` | `0.0.2-abc1234-SNAPSHOT` |
 | any branch, no tag yet | `0.0.1-<branch>-SNAPSHOT` |
 
-`java -jar eccenca-reasoner.jar --version` prints the version and the commit the jar was built
-from, e.g. `eccenca-reasoner 0.0.1 (commit 7907505…)`. To see the version Maven computes:
+`java -jar reasoner-orchestrator.jar --version` prints the version and the commit the jar was built
+from, e.g. `reasoner-orchestrator 0.0.1 (commit 7907505…)`. To see the version Maven computes:
 `mvn help:evaluate -Dexpression=project.version -q -DforceStdout`.
 
-GitLab CI fetches all tags and passes the branch or tag being built to the extension (see
-`.gitlab-ci.yml`), since its checkout is a detached HEAD. In IntelliJ, the extension can be
-disabled for the Maven import with `-Dversioning.disable=true`.
+The workflows check out the full history (`fetch-depth: 0`), which the extension needs to find
+the last tag; it reads the branch or tag being built from the environment, since the checkout is
+a detached HEAD. In IntelliJ, the extension can be disabled for the Maven import with
+`-Dversioning.disable=true`.
 
 Eclipse-based IDEs, including VS Code's Java extension, build into `target-ide/` instead of
 `target/` (profile `ide` in `pom.xml`): their compiler also writes classes for code that doesn't
@@ -376,14 +378,14 @@ compile, which Maven would take as up to date.
 ## Software bill of materials
 
 `mvn package` also writes a [CycloneDX](https://cyclonedx.org/) SBOM of the libraries bundled in
-the jar to `target/eccenca-reasoner.cdx.json`. The jar is shaded: it keeps only the Maven metadata
+the jar to `target/reasoner-orchestrator.cdx.json`. The jar is shaded: it keeps only the Maven metadata
 (`META-INF/maven/…/pom.properties`) the libraries were published with, so a vulnerability scan of
 the jar misses libraries published without it (e.g. trove4j, xz, caffeine). The SBOM
 lists all of them with their exact versions. `task check:trivy` scans both the jar and the SBOM:
 
 ```shell
-trivy rootfs --scanners vuln target/eccenca-reasoner.jar
-trivy sbom target/eccenca-reasoner.cdx.json
+trivy rootfs --scanners vuln target/reasoner-orchestrator.jar
+trivy sbom target/reasoner-orchestrator.cdx.json
 ```
 
 Wherever the jar is shipped (e.g. in the cmem plugin), ship the SBOM from the same build with it
