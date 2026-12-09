@@ -10,8 +10,9 @@
   Without any v* tag the last version counts as 0.0.0, so the next one is 0.0.1. (The next version
   is spelled out as major.minor.patch.next: without a tag ${describe.tag.version.patch.next}
   alone resolves to just "1".) The full commit hash is always available as
-  ${reasoner.commit} (used in the jar manifest). GitLab CI checks out a detached HEAD; the
-  extension then reads the branch or tag from CI_COMMIT_BRANCH / CI_COMMIT_TAG.
+  ${reasoner.commit} (used in the jar manifest). CI checks out a detached HEAD; the extension
+  then reads the branch or tag from the environment of the CI it detects (GITHUB_REF on GitHub
+  Actions). The release workflow fails if the version it computes is not the one the tag names.
 -->
 <configuration xmlns="https://github.com/qoomon/maven-git-versioning-extension"
                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"

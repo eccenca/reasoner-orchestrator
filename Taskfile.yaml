@@ -8,6 +8,24 @@ vars:
   TRIVY_BIN: '.bin/trivy{{if eq OS "windows"}}.exe{{end}}'
 
 tasks:
+  version:
+    desc: Print the version of this project, as the git versioning extension computes it
+    silent: true
+    cmds:
+      - mvn help:evaluate -Dexpression=project.version -q -DforceStdout
+
+  release-notes:
+    desc: Print the section of CHANGELOG.md of the current version
+    silent: true
+    vars:
+      VERSION:
+        sh: mvn help:evaluate -Dexpression=project.version -q -DforceStdout
+    cmds:
+      - >
+        awk -v v="## [{{.VERSION}}]"
+        'index($0, v) == 1 { f = 1; print; next } /^## / { f = 0 } f'
+        CHANGELOG.md
+
   build:
     desc: Compile, run unit tests, package
     cmds:
@@ -100,12 +118,12 @@ tasks:
     desc: Scan built jar and its SBOM for vulnerabilities
     deps: [tool:trivy]
     cmds:
-      - test -f target/eccenca-reasoner.jar -a -f target/eccenca-reasoner.cdx.json || task build
-      - '{{.TRIVY_BIN}} --cache-dir ./.trivy-cache rootfs --scanners vuln target/eccenca-reasoner.jar'
+      - test -f target/reasoner-orchestrator.jar -a -f target/reasoner-orchestrator.cdx.json || task build
+      - '{{.TRIVY_BIN}} --cache-dir ./.trivy-cache rootfs --scanners vuln target/reasoner-orchestrator.jar'
       # The jar is shaded: libraries without Maven metadata (e.g. trove4j, xz, woodstox-core-asl)
-      # are invisible to the jar scan. eccenca-reasoner.cdx.json is the CycloneDX SBOM generated
+      # are invisible to the jar scan. reasoner-orchestrator.cdx.json is the CycloneDX SBOM generated
       # by the same build and lists all bundled libraries.
-      - '{{.TRIVY_BIN}} --cache-dir ./.trivy-cache sbom target/eccenca-reasoner.cdx.json'
+      - '{{.TRIVY_BIN}} --cache-dir ./.trivy-cache sbom target/reasoner-orchestrator.cdx.json'
 
   check:
     desc: Run all checks

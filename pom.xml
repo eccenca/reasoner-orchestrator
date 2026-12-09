@@ -5,14 +5,22 @@
   <modelVersion>4.0.0</modelVersion>
 
   <groupId>com.eccenca</groupId>
-  <artifactId>eccenca-reasoner</artifactId>
+  <artifactId>reasoner-orchestrator</artifactId>
   <!-- Placeholder: the version is computed from git tags at build time, see
        .mvn/maven-git-versioning-extension.xml. -->
   <version>0.0.0</version>
   <packaging>jar</packaging>
 
-  <name>eccenca-reasoner</name>
-  <description>Lightweight OWL reasoner, no CLI framework - run with java -jar</description>
+  <name>reasoner-orchestrator</name>
+  <licenses>
+    <license>
+      <name>The Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <description>Command-line orchestrator for OWL reasoners, no CLI framework - run with java -jar</description>
 
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
@@ -378,10 +386,10 @@
             </goals>
             <configuration>
               <createDependencyReducedPom>false</createDependencyReducedPom>
-              <finalName>eccenca-reasoner</finalName>
+              <finalName>reasoner-orchestrator</finalName>
               <transformers>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-                  <mainClass>com.eccenca.reasoner.Main</mainClass>
+                  <mainClass>com.eccenca.reasoner.orchestrator.Main</mainClass>
                   <!-- Read by Main.versionLine() for the version option of the jar. -->
                   <manifestEntries>
                     <Implementation-Title>${project.artifactId}</Implementation-Title>
@@ -419,7 +427,7 @@
         </executions>
       </plugin>
 
-      <!-- CycloneDX SBOM of the libraries bundled in the jar: target/eccenca-reasoner.cdx.json.
+      <!-- CycloneDX SBOM of the libraries bundled in the jar: target/reasoner-orchestrator.cdx.json.
            The shaded jar keeps only the Maven metadata (pom.properties) the libraries were
            published with; libraries without it are invisible to a vulnerability scan of the jar,
            but are listed in the SBOM. -->
@@ -434,7 +442,7 @@
               <goal>makeBom</goal>
             </goals>
             <configuration>
-              <outputName>eccenca-reasoner.cdx</outputName>
+              <outputName>reasoner-orchestrator.cdx</outputName>
               <outputFormat>json</outputFormat>
               <includeTestScope>false</includeTestScope>
               <skipAttach>true</skipAttach>
