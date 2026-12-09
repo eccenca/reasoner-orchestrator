@@ -182,6 +182,16 @@ class AxiomGeneratorSupportTest {
           df -> df.getOWLObjectPropertyAssertionAxiom(
               op(df, "enrolled"), i(df, "John"), i(df, "LeipzigUniversity")),
           AxiomType.OBJECT_PROPERTY_ASSERTION, HERMIT_JFACT),
+      // through a property declared inverse to another, and its super-property
+      new Example("PropertyAssertion (inverse property)", "PropertyAssertion", """
+          ObjectProperty: likes
+          ObjectProperty: isPetOf
+          ObjectProperty: hasPet InverseOf: isPetOf SubPropertyOf: likes
+          Individual: Walt
+          Individual: Huey Facts: isPetOf Walt
+          """,
+          df -> df.getOWLObjectPropertyAssertionAxiom(op(df, "likes"), i(df, "Walt"), i(df, "Huey")),
+          AxiomType.OBJECT_PROPERTY_ASSERTION, HERMIT_JFACT),
       new Example("EquivalentObjectProperty", "EquivalentObjectProperty", """
           ObjectProperty: hasAlternativeLecture Characteristics: Symmetric
           ObjectProperty: hasSameTopicAs InverseOf: hasAlternativeLecture
@@ -217,13 +227,12 @@ class AxiomGeneratorSupportTest {
           """,
           df -> df.getOWLSymmetricObjectPropertyAxiom(op(df, "worksWith")),
           OBJECT_PROPERTY_CHARACTERISTICS, HERMIT_JFACT),
-      // JFact does not infer that asymmetry is inherited by sub-properties.
       new Example("ObjectPropertyCharacteristic (asymmetric)", "ObjectPropertyCharacteristic", """
           ObjectProperty: supervises Characteristics: Asymmetric
           ObjectProperty: advises SubPropertyOf: supervises
           """,
           df -> df.getOWLAsymmetricObjectPropertyAxiom(op(df, "advises")),
-          OBJECT_PROPERTY_CHARACTERISTICS, HERMIT),
+          OBJECT_PROPERTY_CHARACTERISTICS, HERMIT_JFACT),
       new Example("ObjectPropertyCharacteristic (reflexive)", "ObjectPropertyCharacteristic", """
           ObjectProperty: relatedTo
           ObjectProperty: knows Characteristics: Reflexive SubPropertyOf: relatedTo

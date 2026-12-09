@@ -23,9 +23,10 @@
 
     <!-- Dependency versions -->
     <owlapi.version>5.5.1</owlapi.version>
-    <elk.version>0.6.0</elk.version>
-    <hermit.version>1.4.5.519</hermit.version>
-    <jfact.version>5.0.3</jfact.version>
+    <!-- Forks with fixes, from the GitHub package registry (see <repositories>) -->
+    <elk.version>0.6.1-eccenca.2</elk.version>
+    <hermit.version>1.4.6.519-eccenca.15</hermit.version>
+    <jfact.version>5.0.4-eccenca.15</jfact.version>
     <owlexplanation.version>5.0.1</owlexplanation.version>
     <slf4j.version>2.0.20</slf4j.version>
     <logback.version>1.6.8</logback.version>
@@ -46,6 +47,32 @@
     <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
     <maven-enforcer-plugin.version>3.7.0</maven-enforcer-plugin.version>
   </properties>
+
+  <!-- The reasoners are forks with fixes, published by their own repositories to the GitHub
+       package registry of eccenca. That registry serves nothing anonymously, so every build
+       needs credentials for these three servers: a GitHub token with the read:packages scope,
+       in ci-settings.xml for the pipeline and in ~/.m2/settings.xml locally (see README.md).
+       One <repository> per fork: a registry URL serves the packages of its own repository. -->
+  <repositories>
+    <repository>
+      <id>github-elk-reasoner</id>
+      <url>https://maven.pkg.github.com/eccenca/elk-reasoner</url>
+      <releases><enabled>true</enabled></releases>
+      <snapshots><enabled>false</enabled></snapshots>
+    </repository>
+    <repository>
+      <id>github-hermit-reasoner</id>
+      <url>https://maven.pkg.github.com/eccenca/hermit-reasoner</url>
+      <releases><enabled>true</enabled></releases>
+      <snapshots><enabled>false</enabled></snapshots>
+    </repository>
+    <repository>
+      <id>github-jfact</id>
+      <url>https://maven.pkg.github.com/eccenca/jfact</url>
+      <releases><enabled>true</enabled></releases>
+      <snapshots><enabled>false</enabled></snapshots>
+    </repository>
+  </repositories>
 
   <dependencyManagement>
     <dependencies>
@@ -70,51 +97,29 @@
       <version>${owlapi.version}</version>
     </dependency>
 
-    <!-- ELK Reasoner (OWLAPI 5 compatible) -->
+    <!-- ELK Reasoner (OWLAPI 5 compatible), a fork with fixes. elk-owlapi brings the reasoner
+         and the OWL model with it; elk-owl-implementation, whose object factory the binding
+         needs at run time, is only a test dependency of elk-owlapi and is named here. Together
+         they hold the same 3,264 classes as the single jar used before. -->
     <dependency>
       <groupId>io.github.liveontologies</groupId>
       <artifactId>elk-owlapi</artifactId>
       <version>${elk.version}</version>
-      <exclusions>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-apibinding</artifactId>
-          </exclusion>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-api</artifactId>
-          </exclusion>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-impl</artifactId>
-          </exclusion>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-parsers</artifactId>
-          </exclusion>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-tools</artifactId>
-          </exclusion>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-oboformat</artifactId>
-          </exclusion>
-          <exclusion>
-              <groupId>net.sourceforge.owlapi</groupId>
-              <artifactId>owlapi-rio</artifactId>
-          </exclusion>
-      </exclusions>
-  </dependency>
+    </dependency>
+    <dependency>
+      <groupId>io.github.liveontologies</groupId>
+      <artifactId>elk-owl-implementation</artifactId>
+      <version>${elk.version}</version>
+    </dependency>
 
-    <!-- HermiT Reasoner (OWLAPI 5 compatible) -->
+    <!-- HermiT Reasoner (OWLAPI 5 compatible), a fork with fixes -->
     <dependency>
       <groupId>net.sourceforge.owlapi</groupId>
       <artifactId>org.semanticweb.hermit</artifactId>
       <version>${hermit.version}</version>
     </dependency>
 
-    <!-- JFact Reasoner (OWLAPI 5 compatible) -->
+    <!-- JFact Reasoner (OWLAPI 5 compatible), a fork with fixes -->
     <dependency>
       <groupId>net.sourceforge.owlapi</groupId>
       <artifactId>jfact</artifactId>

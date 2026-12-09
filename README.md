@@ -237,14 +237,21 @@ inverse properties or disjointness of three or more classes are written to RDF w
 
 ## Available Reasoners
 
-- `hermit`: HermiT, complete for OWL 2 DL. In the W3C OWL 2 conformance tests it gave no wrong
-  answer; on two deliberately hard tests it did not finish within 10 minutes. Neither `reason` nor
-  `explain` has a time limit, unless one is set with `--timeout`. HermiT 1.4.5.519 itself crashes on
-  a union whose operands all simplify to `owl:Nothing`, as in an ontology stating that `owl:Thing`
-  is empty (`owl:Thing SubClassOf owl:Nothing`): eccenca-reasoner reports that ontology as
-  inconsistent instead. Any other such union, e.g. `p some (owl:Nothing or (q some owl:Nothing))`,
-  ends the run with an error naming the cause; replace it with `owl:Nothing`, or use `jfact`.
-- `elk`: ELK, complete for classification and instance checking in OWL 2 EL. It ignores axioms
+- `hermit`: HermiT, complete for OWL 2 DL, from a fork of HermiT 1.4.5.519 with fixes
+  (`net.sourceforge.owlapi:org.semanticweb.hermit:1.4.6.519-eccenca.15`). HermiT 1.4.5.519, the latest release, gives individuals types that aren't
+  entailed and misses others, with results that vary between runs, misses same individuals, and
+  crashes on a union that simplifies to an empty one (e.g. in `owl:Thing SubClassOf owl:Nothing`).
+  With the fixes, it gives the same answers as JFact on 3,000 random test ontologies with nominals
+  and 2,000 with many property axioms, and finishes each within 20 s. It classifies ontologies
+  without disjunctions (Horn ontologies) by saturation instead of one test per class, e.g. the
+  GALEN medical ontology in 23 s instead of not within an hour. In the W3C OWL 2 conformance tests it gave no wrong answer; on two deliberately hard tests it did
+  not finish within 10 minutes. Neither `reason` nor `explain` has a time limit, unless one is
+  set with `--timeout`.
+- `elk`: ELK, complete for classification and instance checking in OWL 2 EL, from a fork of ELK
+  0.6.0 with fixes (`io.github.liveontologies:elk-owlapi:0.6.1-eccenca.2`). ELK 0.6.0, the latest release, misses a type of an
+  individual when a class is equivalent to it (`C EquivalentTo {a}`) and fails when `owl:Thing` is
+  (e.g. `owl:Thing SubClassOf {a}`); the fork also classifies ontologies with transitive properties
+  and property chains faster (FMA and UBERON: 44 instead of 158 s), with the same results. It ignores axioms
   it doesn't support, and the log (stderr) lists them by kind ("Potential incompleteness due to
   occurrences of HasKey"): everything outside OWL 2 EL, and within it keys
   (`HasKey`), self restrictions, the bottom properties and clashes between datatype values. It
@@ -262,14 +269,19 @@ inverse properties or disjointness of three or more classes are written to RDF w
   the geneontology one that ROBOT uses, which gives the same restrictions but also returns its
   helper classes (one per property and filler) as types and superclasses, in place of some of the
   real direct ones; eccenca-reasoner's leaves them out.
-- `jfact`: JFact. Its classification can miss subsumptions that HermiT finds: e.g. with a
-  disjointness between complex class expressions, JFact 5.0.3 (the latest release) confirms
-  `giraffe SubClassOf vegetarian` when asked directly, but leaves it out of the class hierarchy
-  it computes. It can also miss what follows from a domain or range of a property chain's
-  super-property: with `owl:Thing SubClassOf r some owl:Thing`, `r o r SubPropertyOf t` and
-  `ObjectPropertyDomain(t D)`, every individual is a `D`, which JFact 5.0.3 doesn't find. Where it misses an equivalence between classes, it places one below the other in an
-  order that can change from run to run, so its results can vary between runs. Prefer `hermit`
-  unless JFact is needed.
+- `jfact`: JFact, from a fork of JFact 5.0.3 with fixes
+  (`net.sourceforge.owlapi:jfact:5.0.4-eccenca.15`). JFact 5.0.3, the
+  latest release, misses subsumptions and equivalences, infers wrong subsumptions with datatype
+  restrictions, and gives results that vary between runs. With the fixes, its class hierarchy is
+  the same as HermiT's on the pizza, wine, food, koala and travel ontologies, in every run. It
+  still lacks reasoning that HermiT has: keys (`HasKey`), disjoint data properties and parts of
+  datatype reasoning (e.g. with `owl:rational`) give no inferences or inconsistencies (12 of the
+  263 OWL 2 conformance tests for JFact fail this way). It takes `rdf:XMLLiteral` values that differ
+  only in formatting for different values, which can make a consistent ontology inconsistent, e.g.
+  with a functional data property. On 3,000 random test ontologies with nominals and 2,000 with
+  many property axioms, it gives the same answers as HermiT and finishes each within 20 s, in any
+  order of the axioms. Prefer `hermit` unless JFact is needed; on large datasets of individuals
+  linked by properties, `jfact` is a little faster (see below).
 - `structural`: OWLAPI's built-in structural reasoner (lightweight, no real inference)
 
 ### Large ontologies and datasets
@@ -280,19 +292,19 @@ N-Triples, 1.8 million inferred class assertions, `--include-indirect` and `--re
 
 | Reasoner | Time | Peak heap |
 |---|---|---|
-| `elk` | 30 s | 1.7 GB |
-| `hermit` | 46 s | 2.4 GB |
-| `jfact` | did not finish in 5 minutes | |
+| `elk` | 22 s | 1.8 GB |
+| `hermit` | 30 s | 2.4 GB |
+| `jfact` | 25 s | 2.7 GB |
 
 - How `hermit` and `jfact` scale depends on the ontology. With individuals that only have types,
-  spread over the 512 lowest classes of a tree of 1,023 classes, `hermit` grows linearly (5,000
-  individuals: 36 s, 40,000: 4.5 minutes) and `jfact` quadratically (5,000: 4 s, 20,000: 1 minute,
-  40,000: 4 minutes). In the chain above, where all individuals have the same type, `hermit` is
-  much faster. When the individuals are linked by properties in an ontology with existential
-  restrictions, both grow much faster. With the pizza ontology and pizzas linked to their
-  toppings, `hermit`'s consistency check alone takes 2 s for 100 pizzas, 14 s for 200, 45 s for 400
-  and more than 5 minutes for 800, and it did not finish 1,000 pizzas in 14 hours. `jfact` does not
-  finish 20,000 pizzas in 30 minutes, where `elk` takes 9 s. Use `elk` for large instance data.
+  spread over the 512 lowest classes of a tree of 1,023 classes, both grow linearly and take about
+  the same time (5,000 individuals: 2 s, 40,000: 6 s). When the individuals are linked by
+  properties in an ontology with existential restrictions, both still grow about linearly,
+  `jfact` a little faster: with the pizza ontology and pizzas linked to their toppings, `reason`
+  with class assertions takes 0.8 s for 100 pizzas with `hermit`, 1.6 s for 800, 4.4 s for 4,000
+  and 19 s for 20,000; `jfact` takes 1.5 s for 800, 4 s for 4,000 and 15 s for 20,000, where `elk`
+  takes 9 s; all three give the same output. Use `elk` for large instance data if the ontology is
+  within OWL 2 EL, otherwise `hermit` or `jfact`.
 - `elk_emr` creates a helper class for every class and every object property used in class or
   property axioms, so its memory grows with classes × properties: about 0.7 GB for 5,000 classes
   and 40 properties, where `elk` needs 30 MB.
@@ -310,6 +322,30 @@ java -jar eccenca-reasoner.jar reason --input ontology.owl --reasoner elk_emr \
 java -jar eccenca-reasoner.jar reason --input ontology.owl --reasoner hermit \
   --output reduced.owl --reduce
 ```
+
+## Building
+
+The three reasoners are forks with fixes, which their own repositories publish to the GitHub
+package registry of eccenca. That registry serves nothing anonymously, so a build needs a GitHub
+token with the `read:packages` scope, whoever runs it:
+
+- Locally, put the three servers of `ci-settings.xml` into `~/.m2/settings.xml`, with your GitHub
+  user name and a [personal access token](https://github.com/settings/tokens) that has
+  `read:packages`. The server ids have to be those of the `<repositories>` in `pom.xml`:
+  `github-elk-reasoner`, `github-hermit-reasoner` and `github-jfact`.
+- The pipeline passes `ci-settings.xml` to Maven (`MAVEN_ARGS` in `.gitlab-ci.yml`), which reads
+  the masked CI/CD variables `GITHUB_PACKAGES_USER` and `GITHUB_PACKAGES_TOKEN`.
+
+Maven 3.10 and later warn once per server that it is "using credentials of server
+'github-...' ... although no repository or mirror with this id is declared in settings": the
+repositories are declared in `pom.xml`, not in the settings file. Adding
+`<repositoryOrigins>https://maven.pkg.github.com</repositoryOrigins>` to each server silences it,
+but only for Maven 3.10 and later; `ci-settings.xml` leaves it out because the pipeline runs
+Maven 3.9.
+
+The sources of the forks are at <https://github.com/eccenca/jfact>,
+<https://github.com/eccenca/hermit-reasoner> and <https://github.com/eccenca/elk-reasoner>; each
+release there has the jars attached and a changelog of its fixes.
 
 ## Versioning
 
@@ -342,7 +378,7 @@ compile, which Maven would take as up to date.
 `mvn package` also writes a [CycloneDX](https://cyclonedx.org/) SBOM of the libraries bundled in
 the jar to `target/eccenca-reasoner.cdx.json`. The jar is shaded: it keeps only the Maven metadata
 (`META-INF/maven/…/pom.properties`) the libraries were published with, so a vulnerability scan of
-the jar misses libraries published without it (e.g. trove4j, xz, woodstox-core-asl). The SBOM
+the jar misses libraries published without it (e.g. trove4j, xz, caffeine). The SBOM
 lists all of them with their exact versions. `task check:trivy` scans both the jar and the SBOM:
 
 ```shell
@@ -354,7 +390,7 @@ Wherever the jar is shipped (e.g. in the cmem plugin), ship the SBOM from the sa
 and replace both together.
 
 The SBOM lacks the licenses of a few libraries, whose poms don't name one or which CycloneDX can't
-read (e.g. JFact from `lib/`); `META-INF/THIRD-PARTY.txt` in the jar has them all.
+read; `META-INF/THIRD-PARTY.txt` in the jar has them all.
 
 ## Licenses of the bundled libraries
 

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Maven settings for the pipeline: credentials for the GitHub package registry, which serves
+     the reasoner forks (see <repositories> in pom.xml) and nothing anonymously. The pipeline
+     passes this file through MAVEN_ARGS in .gitlab-ci.yml; the variables come from the masked
+     CI/CD variables GITHUB_PACKAGES_USER (a GitHub user name) and GITHUB_PACKAGES_TOKEN (a
+     token of that user with the read:packages scope). Locally the same servers belong in
+     ~/.m2/settings.xml, with your own token; see README.md. -->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
+  <servers>
+    <server>
+      <id>github-elk-reasoner</id>
+      <username>${env.GITHUB_PACKAGES_USER}</username>
+      <password>${env.GITHUB_PACKAGES_TOKEN}</password>
+    </server>
+    <server>
+      <id>github-hermit-reasoner</id>
+      <username>${env.GITHUB_PACKAGES_USER}</username>
+      <password>${env.GITHUB_PACKAGES_TOKEN}</password>
+    </server>
+    <server>
+      <id>github-jfact</id>
+      <username>${env.GITHUB_PACKAGES_USER}</username>
+      <password>${env.GITHUB_PACKAGES_TOKEN}</password>
+    </server>
+  </servers>
+</settings>

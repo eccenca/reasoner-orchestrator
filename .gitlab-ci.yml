@@ -14,7 +14,10 @@ variables:
   MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
   # Maven 3.9+ picks these up automatically, which keeps the CI log readable without having
   # to add flags to the `mvn` invocations in the Taskfile.
-  MAVEN_ARGS: "--batch-mode --no-transfer-progress --errors"
+  # --settings: credentials for the GitHub package registry, which serves the reasoner forks
+  # and nothing anonymously. ci-settings.xml reads GITHUB_PACKAGES_USER and
+  # GITHUB_PACKAGES_TOKEN, which are masked CI/CD variables of this project.
+  MAVEN_ARGS: "--batch-mode --no-transfer-progress --errors --settings ci-settings.xml"
   # Pinned so the pipeline is reproducible; matches the version used locally.
   TASK_VERSION: "v3.52.0"
   # SHA-256 of that release's task_checksums.txt, which has the checksums of its archives.
