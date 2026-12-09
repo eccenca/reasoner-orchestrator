@@ -19,7 +19,7 @@ tasks:
     silent: true
     vars:
       VERSION:
-        sh: mvn help:evaluate -Dexpression=project.version -q -DforceStdout
+        sh: task version
     cmds:
       - >
         awk -v v="## [{{.VERSION}}]"

@@ -8,12 +8,18 @@ on:
 permissions:
   contents: write
   packages: read
+  # the step below reads the build of this commit through the API
+  actions: read
 
 jobs:
 
   release:
     name: Publish the release
     runs-on: ubuntu-latest
+    env:
+      MAVEN_ARGS: --batch-mode --no-transfer-progress --errors --settings ci-settings.xml
+      GITHUB_PACKAGES_USER: ${{ github.actor }}
+      GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
 
       # the version comes from the tag (.mvn/maven-git-versioning-extension.xml)
@@ -29,7 +35,7 @@ jobs:
 
       - uses: arduino/setup-task@v3
         with:
-          version: 3.x
+          version: 3.52.0
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       # the tag defines the version, so the two cannot disagree; what can be missing is the
@@ -69,8 +75,13 @@ jobs:
                 echo "tested=true" >> "$GITHUB_OUTPUT"
                 exit 0
                 ;;
+              completed:cancelled|completed:skipped)
+                echo "the build of this commit was ${state#completed:}; the checks run here"
+                echo "tested=false" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
               completed:*)
-                echo "::error::the build of this commit is ${state#completed:}"
+                echo "::error::the build of this commit is ${state#completed:*}"
                 exit 1
                 ;;
               none)
@@ -95,27 +106,31 @@ jobs:
       - name: Run the checks, which this commit has not passed yet
         if: steps.build.outputs.tested == 'false'
         run: task check
-        env:
-          MAVEN_ARGS: --batch-mode --no-transfer-progress --errors --settings ci-settings.xml
-          GITHUB_PACKAGES_USER: ${{ github.actor }}
-          GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # the jar of the release is built from the tag, so that its version and commit are those
       # of the release; `--version` prints both
       - name: Build the jar and the SBOM of the release
+        if: steps.build.outputs.tested == 'true'
         run: task build
-        env:
-          MAVEN_ARGS: --batch-mode --no-transfer-progress --errors --settings ci-settings.xml
-          GITHUB_PACKAGES_USER: ${{ github.actor }}
-          GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           task release-notes > "${RUNNER_TEMP}/release-notes.md"
-          gh release create "${GITHUB_REF_NAME}" \
-            --title "reasoner-orchestrator ${GITHUB_REF_NAME#v}" \
-            --notes-file "${RUNNER_TEMP}/release-notes.md" \
-            target/reasoner-orchestrator.jar \
-            target/reasoner-orchestrator.cdx.json
+          case "${GITHUB_REF_NAME#v}" in
+            *-*) prerelease=--prerelease ;;
+            *)   prerelease= ;;
+          esac
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "the release exists already; its files are replaced"
+            gh release upload "${GITHUB_REF_NAME}" --clobber \
+              target/reasoner-orchestrator.jar \
+              target/reasoner-orchestrator.cdx.json
+          else
+            gh release create "${GITHUB_REF_NAME}" --verify-tag ${prerelease} \
+              --title "reasoner-orchestrator ${GITHUB_REF_NAME#v}" \
+              --notes-file "${RUNNER_TEMP}/release-notes.md" \
+              target/reasoner-orchestrator.jar \
+              target/reasoner-orchestrator.cdx.json
+          fi

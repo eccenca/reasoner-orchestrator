@@ -283,7 +283,7 @@ class AxiomGeneratorSupportTest {
           """,
           df -> df.getOWLObjectPropertyDomainAxiom(op(df, "hasRoleIn"), c(df, "Person")),
           AxiomType.OBJECT_PROPERTY_DOMAIN, HERMIT_JFACT),
-      // Not in OWLAPI: an reasoner-orchestrator generator.
+      // Not in OWLAPI: a reasoner-orchestrator generator.
       new Example("SameIndividual", "SameIndividual", """
           ObjectProperty: hasEmail Characteristics: InverseFunctional
           Individual: mail1
@@ -292,7 +292,7 @@ class AxiomGeneratorSupportTest {
           """,
           df -> df.getOWLSameIndividualAxiom(i(df, "anna"), i(df, "annaSmith")),
           AxiomType.SAME_INDIVIDUAL, HERMIT_JFACT),
-      // Not in OWLAPI: an reasoner-orchestrator generator.
+      // Not in OWLAPI: a reasoner-orchestrator generator.
       new Example("DataPropertyDomain", "DataPropertyDomain", """
           Class: Student
           DataProperty: studentNumber Domain: Student
