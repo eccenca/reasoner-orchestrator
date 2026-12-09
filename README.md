@@ -237,8 +237,8 @@ inverse properties or disjointness of three or more classes are written to RDF w
 
 ## Available Reasoners
 
-- `hermit`: HermiT, complete for OWL 2 DL, from a fork of HermiT 1.4.5.519 with fixes (see
-  `lib/README.md`). HermiT 1.4.5.519, the latest release, gives individuals types that aren't
+- `hermit`: HermiT, complete for OWL 2 DL, from a fork of HermiT 1.4.5.519 with fixes
+  (`net.sourceforge.owlapi:org.semanticweb.hermit:1.4.6.519-eccenca.15`). HermiT 1.4.5.519, the latest release, gives individuals types that aren't
   entailed and misses others, with results that vary between runs, misses same individuals, and
   crashes on a union that simplifies to an empty one (e.g. in `owl:Thing SubClassOf owl:Nothing`).
   With the fixes, it gives the same answers as JFact on 3,000 random test ontologies with nominals
@@ -248,7 +248,7 @@ inverse properties or disjointness of three or more classes are written to RDF w
   not finish within 10 minutes. Neither `reason` nor `explain` has a time limit, unless one is
   set with `--timeout`.
 - `elk`: ELK, complete for classification and instance checking in OWL 2 EL, from a fork of ELK
-  0.6.0 with fixes (see `lib/README.md`). ELK 0.6.0, the latest release, misses a type of an
+  0.6.0 with fixes (`io.github.liveontologies:elk-owlapi:0.6.1-eccenca.2`). ELK 0.6.0, the latest release, misses a type of an
   individual when a class is equivalent to it (`C EquivalentTo {a}`) and fails when `owl:Thing` is
   (e.g. `owl:Thing SubClassOf {a}`); the fork also classifies ontologies with transitive properties
   and property chains faster (FMA and UBERON: 44 instead of 158 s), with the same results. It ignores axioms
@@ -269,7 +269,8 @@ inverse properties or disjointness of three or more classes are written to RDF w
   the geneontology one that ROBOT uses, which gives the same restrictions but also returns its
   helper classes (one per property and filler) as types and superclasses, in place of some of the
   real direct ones; eccenca-reasoner's leaves them out.
-- `jfact`: JFact, from a fork of JFact 5.0.3 with fixes (see `lib/README.md`). JFact 5.0.3, the
+- `jfact`: JFact, from a fork of JFact 5.0.3 with fixes
+  (`net.sourceforge.owlapi:jfact:5.0.4-eccenca.15`). JFact 5.0.3, the
   latest release, misses subsumptions and equivalences, infers wrong subsumptions with datatype
   restrictions, and gives results that vary between runs. With the fixes, its class hierarchy is
   the same as HermiT's on the pizza, wine, food, koala and travel ontologies, in every run. It
@@ -322,6 +323,30 @@ java -jar eccenca-reasoner.jar reason --input ontology.owl --reasoner hermit \
   --output reduced.owl --reduce
 ```
 
+## Building
+
+The three reasoners are forks with fixes, which their own repositories publish to the GitHub
+package registry of eccenca. That registry serves nothing anonymously, so a build needs a GitHub
+token with the `read:packages` scope, whoever runs it:
+
+- Locally, put the three servers of `ci-settings.xml` into `~/.m2/settings.xml`, with your GitHub
+  user name and a [personal access token](https://github.com/settings/tokens) that has
+  `read:packages`. The server ids have to be those of the `<repositories>` in `pom.xml`:
+  `github-elk-reasoner`, `github-hermit-reasoner` and `github-jfact`.
+- The pipeline passes `ci-settings.xml` to Maven (`MAVEN_ARGS` in `.gitlab-ci.yml`), which reads
+  the masked CI/CD variables `GITHUB_PACKAGES_USER` and `GITHUB_PACKAGES_TOKEN`.
+
+Maven 3.10 and later warn once per server that it is "using credentials of server
+'github-...' ... although no repository or mirror with this id is declared in settings": the
+repositories are declared in `pom.xml`, not in the settings file. Adding
+`<repositoryOrigins>https://maven.pkg.github.com</repositoryOrigins>` to each server silences it,
+but only for Maven 3.10 and later; `ci-settings.xml` leaves it out because the pipeline runs
+Maven 3.9.
+
+The sources of the forks are at <https://github.com/eccenca/jfact>,
+<https://github.com/eccenca/hermit-reasoner> and <https://github.com/eccenca/elk-reasoner>; each
+release there has the jars attached and a changelog of its fixes.
+
 ## Versioning
 
 The version is computed from git at build time by the
@@ -365,7 +390,7 @@ Wherever the jar is shipped (e.g. in the cmem plugin), ship the SBOM from the sa
 and replace both together.
 
 The SBOM lacks the licenses of a few libraries, whose poms don't name one or which CycloneDX can't
-read (e.g. JFact and HermiT from `lib/`); `META-INF/THIRD-PARTY.txt` in the jar has them all.
+read; `META-INF/THIRD-PARTY.txt` in the jar has them all.
 
 ## Licenses of the bundled libraries
 
