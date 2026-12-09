@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased]
 
+### Changed
+
+- `README.md` says why the repositories of the reasoner forks have no vulnerability scan of their own: their poms declare versions that `dependencyManagement` here replaces, so a scan there would report findings that never reach a shipped jar. The scan of the jar and the SBOM covers the forks and their libraries at the versions that are shipped.
+
 ## [0.0.5] 2026-12-09
 
 ### Changed
