@@ -419,7 +419,9 @@ libraries, so the jar contains:
 - `META-INF/THIRD-PARTY.txt`: every bundled library with its version and license, from its pom or
   from `src/license/override-THIRD-PARTY.properties`. A library that has neither fails the build.
 - `META-INF/licenses/`: the license texts, and a README that says which library each applies to
-  and where the source code of the LGPL libraries is.
+  and where the source code of the libraries is: for the reasoner forks, a link to the GitHub
+  release of each version in the jar. Maven fills in their versions from the `*.version`
+  properties of the pom, so the links follow an update of a fork.
 - `META-INF/third-party/<library>/`: the license and notice files of the library's own jar, with
   its copyright lines. Shading used to overwrite these with each other.
 

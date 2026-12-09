@@ -238,6 +238,19 @@
     <resources>
       <resource>
         <directory>src/main/resources</directory>
+        <excludes>
+          <exclude>META-INF/licenses/README.txt</exclude>
+        </excludes>
+      </resource>
+      <!-- The README of the licenses names the versions of the reasoner forks and links their
+           releases on GitHub, where their source code is (the LGPL requires it for JFact and
+           HermiT): filtered, so that it follows the version properties above. -->
+      <resource>
+        <directory>src/main/resources</directory>
+        <includes>
+          <include>META-INF/licenses/README.txt</include>
+        </includes>
+        <filtering>true</filtering>
       </resource>
       <resource>
         <directory>${project.build.directory}/generated-resources/third-party</directory>
